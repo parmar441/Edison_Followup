@@ -228,3 +228,7 @@ __marimo__/
 !*.env.example
 atlas-credentials.env
 .render.env
+
+# Frontend
+node_modules/
+frontend/dist/

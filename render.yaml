@@ -3,12 +3,16 @@ services:
     name: edison-followup
     runtime: python
     plan: free
-    buildCommand: pip install -r requirements.txt
+    buildCommand: pip install -r requirements.txt && cd frontend && npm ci && npm run build
     startCommand: gunicorn app:app
     autoDeploy: true
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.7
+      - key: NODE_VERSION
+        value: 22.12.0
+      - key: SECRET_KEY
+        generateValue: true
       # Secrets: values are set by ./set-render-env.sh (from atlas-credentials.env), never stored in git
       - key: MONGODB_URI
         sync: false
