@@ -1,12 +1,35 @@
 import os
+import re
+from datetime import date, datetime, timedelta, timezone
+from functools import wraps
 
 import click
-from flask import Flask, jsonify, request, send_from_directory, session
-from pymongo import MongoClient
-from pymongo.errors import PyMongoError
+from bson import ObjectId
+from bson.errors import InvalidId
+from flask import Flask, abort, jsonify, request, send_from_directory, session
+from pymongo import ASCENDING, DESCENDING, MongoClient
+from pymongo.errors import DuplicateKeyError, PyMongoError
+from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
 FRONTEND_DIST = os.path.join(os.path.dirname(__file__), "frontend", "dist")
+
+MEMBER = "member"
+ADMIN = "admin"
+SUPERADMIN = "superadmin"
+ROLES = (MEMBER, ADMIN, SUPERADMIN)  # lowest to highest
+ROLE_LEVEL = {r: i for i, r in enumerate(ROLES)}
+MIN_PASSWORD_LENGTH = 8
+
+# Initial accounts created by `flask --app app seed-users`.
+SEED_USERS = [
+    ("Yogin Patel", ADMIN),
+    ("Suhas Patel", ADMIN),
+    ("Maulin Patel", ADMIN),
+    ("Karan Patel", ADMIN),
+    ("Mayur Pathak", SUPERADMIN),
+    ("Kishan Patel", SUPERADMIN),
+]
 
 app = Flask(__name__, static_folder=None)
 app.config.update(
@@ -30,6 +53,138 @@ def get_client():
     return _client
 
 
+def get_db():
+    return get_client()[os.environ.get("MONGODB_DB", "edison_followup")]
+
+
+def get_users():
+    return get_db()["users"]
+
+
+def ensure_indexes():
+    db = get_db()
+    db.users.create_index("username", unique=True)
+    db.events.create_index([("date", DESCENDING)])
+    db.members.create_index([("name", ASCENDING)])
+    db.fridays.create_index("date", unique=True)
+
+
+# ---------- helpers ----------
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def to_oid(value):
+    try:
+        return ObjectId(value)
+    except (InvalidId, TypeError):
+        abort(404)
+
+
+def body():
+    return request.get_json(silent=True) or {}
+
+
+def text(data, key, required=False, max_len=200):
+    value = str(data.get(key) or "").strip()[:max_len]
+    if required and not value:
+        abort(400, f"{key.capitalize()} is required.")
+    return value
+
+
+def check_new_password(password):
+    if len(password) < MIN_PASSWORD_LENGTH:
+        abort(400, f"Password must be at least {MIN_PASSWORD_LENGTH} characters.")
+    return generate_password_hash(password)
+
+
+def normalize_username(value):
+    """Lowercase usernames; phone numbers become bare digits (US +1 dropped).
+
+    Members log in with their phone number, so "(732) 555-1234", "732-555-1234"
+    and "+1 732 555 1234" all map to "7325551234".
+    """
+    value = str(value or "").strip().lower()
+    if re.fullmatch(r"[\d\s().+-]+", value) and any(c.isdigit() for c in value):
+        digits = re.sub(r"\D", "", value)
+        if len(digits) == 11 and digits.startswith("1"):
+            digits = digits[1:]
+        return digits
+    return value
+
+
+def public_user(u):
+    return {"username": u["username"], "name": u.get("name", u["username"]),
+            "role": u.get("role", MEMBER)}
+
+
+def public_event(e):
+    return {"id": str(e["_id"]), "name": e["name"], "date": e.get("date", ""),
+            "location": e.get("location", ""), "description": e.get("description", ""),
+            "created_by": e.get("created_by", ""), "present_count": len(e.get("present", []))}
+
+
+MEMBER_FIELDS = ("name", "email", "phone", "notes")
+
+
+def public_member(m):
+    return {"id": str(m["_id"]), **{f: m.get(f, "") for f in MEMBER_FIELDS}}
+
+
+def current_user():
+    username = session.get("username")
+    if not username:
+        return None
+    user = get_users().find_one({"username": username})
+    if not user:
+        session.clear()
+    return user
+
+
+def has_role(user, role):
+    return ROLE_LEVEL.get(user.get("role"), 0) >= ROLE_LEVEL[role]
+
+
+def login_required(role=MEMBER):
+    """Require a logged-in user with at least the given role."""
+    def decorator(view):
+        @wraps(view)
+        def wrapped(*args, **kwargs):
+            user = current_user()
+            if not user:
+                return jsonify(error="Not logged in."), 401
+            if not has_role(user, role):
+                return jsonify(error="Only admins can do this."), 403
+            request.user = user
+            return view(*args, **kwargs)
+        return wrapped
+    return decorator
+
+
+@app.before_request
+def require_json_for_writes():
+    # Browsers can't send cross-site JSON without a CORS preflight, so this blocks CSRF.
+    if request.path.startswith("/api/") and request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        if not request.is_json:
+            return jsonify(error="Expected a JSON request."), 415
+
+
+@app.errorhandler(HTTPException)
+def http_error(exc):
+    if request.path.startswith("/api/"):
+        return jsonify(error=exc.description), exc.code
+    return exc
+
+
+@app.errorhandler(PyMongoError)
+def db_error(exc):
+    app.logger.exception("Database error")
+    return jsonify(error="The database is unavailable right now."), 503
+
+
+# ---------- health ----------
+
 @app.route("/db")
 def db_check():
     """Ping MongoDB and report whether the connection works."""
@@ -45,28 +200,21 @@ def db_check():
                        message=str(exc).split(",")[0][:200]), 503
 
 
-def get_users():
-    db_name = os.environ.get("MONGODB_DB", "edison_followup")
-    return get_client()[db_name]["users"]
-
+# ---------- auth ----------
 
 @app.post("/api/login")
 def api_login():
-    data = request.get_json(silent=True) or {}
-    username = str(data.get("username", "")).strip().lower()
+    data = body()
+    username = normalize_username(data.get("username"))
     password = str(data.get("password", ""))
     if not username or not password:
         return jsonify(error="Username and password are required."), 400
-    try:
-        user = get_users().find_one({"username": username})
-    except (PyMongoError, RuntimeError):
-        app.logger.exception("User lookup failed")
-        return jsonify(error="Login is unavailable right now."), 503
+    user = get_users().find_one({"username": username})
     if not user or not check_password_hash(user["password_hash"], password):
         return jsonify(error="Invalid username or password."), 401
     session.clear()
     session["username"] = username
-    return jsonify(username=username)
+    return jsonify(public_user(user))
 
 
 @app.post("/api/logout")
@@ -76,27 +224,363 @@ def api_logout():
 
 
 @app.get("/api/me")
+@login_required()
 def api_me():
-    if "username" not in session:
-        return jsonify(error="Not logged in."), 401
-    return jsonify(username=session["username"])
+    return jsonify(public_user(request.user))
 
+
+@app.post("/api/me/password")
+@login_required()
+def api_change_password():
+    data = body()
+    if not check_password_hash(request.user["password_hash"], str(data.get("current_password", ""))):
+        return jsonify(error="Current password is incorrect."), 400
+    new_hash = check_new_password(str(data.get("new_password", "")))
+    get_users().update_one({"_id": request.user["_id"]}, {"$set": {"password_hash": new_hash}})
+    return jsonify(ok=True)
+
+
+# ---------- events (admins and super admins) ----------
+
+@app.get("/api/events")
+@login_required()
+def list_events():
+    events = get_db().events.find().sort([("date", DESCENDING), ("_id", DESCENDING)])
+    return jsonify([public_event(e) for e in events])
+
+
+@app.post("/api/events")
+@login_required(ADMIN)
+def create_event():
+    data = body()
+    event = {"name": text(data, "name", required=True), "date": text(data, "date", required=True, max_len=10),
+             "location": text(data, "location"), "description": text(data, "description", max_len=2000),
+             "present": [], "created_by": request.user["username"], "created_at": now()}
+    event["_id"] = get_db().events.insert_one(event).inserted_id
+    return jsonify(public_event(event)), 201
+
+
+@app.get("/api/events/<event_id>")
+@login_required()
+def get_event(event_id):
+    event = get_db().events.find_one({"_id": to_oid(event_id)}) or abort(404, "Event not found.")
+    present = set(event.get("present", []))
+    if not has_role(request.user, ADMIN):
+        # Members see only the names of who attended, no contact details.
+        attended = get_db().members.find({"_id": {"$in": list(present)}}, {"name": 1}).sort("name", ASCENDING)
+        return jsonify(event=public_event(event),
+                       members=[{"id": str(m["_id"]), "name": m["name"], "present": True} for m in attended])
+    members = [{**public_member(m), "present": m["_id"] in present}
+               for m in get_db().members.find().sort("name", ASCENDING)]
+    return jsonify(event=public_event(event), members=members)
+
+
+@app.patch("/api/events/<event_id>")
+@login_required(ADMIN)
+def update_event(event_id):
+    data = body()
+    changes = {}
+    for key, required, max_len in (("name", True, 200), ("date", True, 10),
+                                   ("location", False, 200), ("description", False, 2000)):
+        if key in data:
+            changes[key] = text(data, key, required=required, max_len=max_len)
+    if not changes:
+        abort(400, "Nothing to update.")
+    result = get_db().events.find_one_and_update({"_id": to_oid(event_id)}, {"$set": changes},
+                                                  return_document=True)
+    return jsonify(public_event(result or abort(404, "Event not found.")))
+
+
+@app.delete("/api/events/<event_id>")
+@login_required(ADMIN)
+def delete_event(event_id):
+    if not get_db().events.delete_one({"_id": to_oid(event_id)}).deleted_count:
+        abort(404, "Event not found.")
+    return jsonify(ok=True)
+
+
+@app.put("/api/events/<event_id>/attendance/<member_id>")
+@login_required(ADMIN)
+def set_attendance(event_id, member_id):
+    member_oid = to_oid(member_id)
+    if not get_db().members.count_documents({"_id": member_oid}, limit=1):
+        abort(404, "Member not found.")
+    op = "$addToSet" if body().get("present") else "$pull"
+    result = get_db().events.update_one({"_id": to_oid(event_id)}, {op: {"present": member_oid}})
+    if not result.matched_count:
+        abort(404, "Event not found.")
+    return jsonify(ok=True)
+
+
+# ---------- members (everyone can view; super admins manage) ----------
+
+def member_from(data):
+    member = {f: text(data, f, max_len=1000 if f == "notes" else 200) for f in MEMBER_FIELDS}
+    if not member["name"]:
+        abort(400, "Name is required.")
+    return member
+
+
+@app.get("/api/members")
+@login_required(ADMIN)
+def list_members():
+    return jsonify([public_member(m) for m in get_db().members.find().sort("name", ASCENDING)])
+
+
+@app.post("/api/members")
+@login_required(ADMIN)
+def create_member():
+    member = member_from(body())
+    member["_id"] = get_db().members.insert_one(member).inserted_id
+    return jsonify(public_member(member)), 201
+
+
+@app.patch("/api/members/<member_id>")
+@login_required(ADMIN)
+def update_member(member_id):
+    result = get_db().members.find_one_and_update({"_id": to_oid(member_id)}, {"$set": member_from(body())},
+                                                   return_document=True)
+    return jsonify(public_member(result or abort(404, "Member not found.")))
+
+
+@app.delete("/api/members/<member_id>")
+@login_required(ADMIN)
+def delete_member(member_id):
+    oid = to_oid(member_id)
+    if not get_db().members.delete_one({"_id": oid}).deleted_count:
+        abort(404, "Member not found.")
+    get_db().events.update_many({}, {"$pull": {"present": oid}})
+    return jsonify(ok=True)
+
+
+# ---------- Fridays: Sabha topic, Thal menu and Thal bookings ----------
+
+SCHEDULE_START = date(2026, 12, 11)  # first Friday
+SCHEDULE_END = date(2027, 12, 31)
+BOOKING_STATUSES = ("pending", "approved", "rejected")
+
+
+def schedule_dates():
+    d = SCHEDULE_START
+    while d <= SCHEDULE_END:
+        yield d.isoformat()
+        d += timedelta(days=7)
+
+
+def friday_or_404(day):
+    if day not in set(schedule_dates()):
+        abort(404, "That date is not a scheduled Friday.")
+    return day
+
+
+def public_friday(day, doc, user):
+    is_admin = has_role(user, ADMIN)
+    raw = (doc or {}).get("bookings", [])
+    # When two different people share a name, tag each with the last 4 digits of their username.
+    owners = {}
+    for b in raw:
+        owners.setdefault(b["name"].lower(), set()).add(b["username"])
+    bookings = []
+    for b in raw:
+        mine = b["username"] == user["username"]
+        # Rejected requests are only shown to admins and to the person who asked.
+        if b["status"] == "rejected" and not (is_admin or mine):
+            continue
+        name = b["name"]
+        if len(owners[name.lower()]) > 1 and b["username"].isdigit():
+            name = f"{name} (…{b['username'][-4:]})"
+        bookings.append({"id": b["id"], "name": name, "status": b["status"], "mine": mine,
+                         "booked_by": b.get("booked_by", b["username"]) if is_admin else None})
+    doc = doc or {}
+    return {"date": day, "topic": doc.get("topic", ""), "topic_description": doc.get("topic_description", ""),
+            "menu": doc.get("menu", ""), "bookings": bookings}
+
+
+@app.get("/api/fridays")
+@login_required()
+def list_fridays():
+    docs = {d["date"]: d for d in get_db().fridays.find()}
+    return jsonify([public_friday(day, docs.get(day), request.user) for day in schedule_dates()])
+
+
+def friday_response(day):
+    return jsonify(public_friday(day, get_db().fridays.find_one({"date": day}), request.user))
+
+
+@app.patch("/api/fridays/<day>")
+@login_required(ADMIN)
+def update_friday(day):
+    friday_or_404(day)
+    data = body()
+    changes = {}
+    if "topic" in data:
+        changes["topic"] = text(data, "topic")
+    if "topic_description" in data:
+        changes["topic_description"] = text(data, "topic_description", max_len=500)
+    if "menu" in data:
+        if not has_role(request.user, SUPERADMIN):
+            abort(403, "Only super admins can change the menu.")
+        changes["menu"] = text(data, "menu", max_len=500)
+    if not changes:
+        abort(400, "Nothing to update.")
+    get_db().fridays.update_one({"date": day}, {"$set": changes}, upsert=True)
+    return friday_response(day)
+
+
+@app.post("/api/fridays/<day>/thal")
+@login_required()
+def request_thal(day):
+    friday_or_404(day)
+    user = request.user
+    is_admin = has_role(user, ADMIN)
+    if day < date.today().isoformat() and not is_admin:
+        abort(400, "This Friday has already passed.")
+    # Admins may enter someone else's name (e.g. a family that called in).
+    name = text(body(), "name") if is_admin else ""
+    name = name or user.get("name", user["username"])
+    existing = get_db().fridays.find_one({"date": day}) or {}
+    if any(b["username"] == user["username"] and b["name"].lower() == name.lower() and b["status"] != "rejected"
+           for b in existing.get("bookings", [])):
+        abort(409, "This Thal request is already in.")
+    booking = {"id": str(ObjectId()), "username": user["username"], "name": name, "status": "pending",
+               "booked_by": user.get("name", user["username"]), "requested_at": now()}
+    get_db().fridays.update_one({"date": day}, {"$push": {"bookings": booking}}, upsert=True)
+    return friday_response(day), 201
+
+
+@app.put("/api/fridays/<day>/thal/<booking_id>")
+@login_required(ADMIN)
+def decide_thal(day, booking_id):
+    friday_or_404(day)
+    status = body().get("status")
+    if status not in BOOKING_STATUSES:
+        abort(400, "Status must be pending, approved or rejected.")
+    result = get_db().fridays.update_one(
+        {"date": day, "bookings.id": booking_id},
+        {"$set": {"bookings.$.status": status, "bookings.$.decided_by": request.user["username"],
+                  "bookings.$.decided_at": now()}})
+    if not result.matched_count:
+        abort(404, "Booking not found.")
+    return friday_response(day)
+
+
+@app.delete("/api/fridays/<day>/thal/<booking_id>")
+@login_required()
+def cancel_thal(day, booking_id):
+    friday_or_404(day)
+    match = {"id": booking_id}
+    if not has_role(request.user, ADMIN):
+        match["username"] = request.user["username"]  # members can only cancel their own
+    result = get_db().fridays.update_one({"date": day}, {"$pull": {"bookings": match}})
+    if not result.modified_count:
+        abort(404, "Booking not found.")
+    return friday_response(day)
+
+
+# ---------- users (super admins only) ----------
+
+def role_from(data):
+    role = data.get("role", MEMBER)
+    if role not in ROLES:
+        abort(400, "Role must be member, admin or superadmin.")
+    return role
+
+
+@app.get("/api/users")
+@login_required(ADMIN)
+def list_users():
+    return jsonify([public_user(u) for u in get_users().find().sort("name", ASCENDING)])
+
+
+@app.post("/api/users")
+@login_required(ADMIN)
+def create_user_api():
+    data = body()
+    username = normalize_username(text(data, "username", required=True, max_len=50))
+    if not re.fullmatch(r"[a-z0-9._-]+", username):
+        abort(400, "Username may only use letters, numbers, dots, dashes and underscores.")
+    user = {"username": username, "name": text(data, "name", required=True), "role": role_from(data),
+            "password_hash": check_new_password(str(data.get("password", "")))}
+    try:
+        get_users().insert_one(user)
+    except DuplicateKeyError:
+        abort(409, "That username is already taken.")
+    return jsonify(public_user(user)), 201
+
+
+@app.patch("/api/users/<username>")
+@login_required(ADMIN)
+def update_user(username):
+    data = body()
+    changes = {}
+    if "name" in data:
+        changes["name"] = text(data, "name", required=True)
+    if "role" in data:
+        if username == request.user["username"] and data["role"] == MEMBER:
+            abort(400, "You can't remove your own admin access.")
+        changes["role"] = role_from(data)
+    if data.get("password"):
+        changes["password_hash"] = check_new_password(str(data["password"]))
+    if not changes:
+        abort(400, "Nothing to update.")
+    result = get_users().find_one_and_update({"username": username}, {"$set": changes},
+                                             return_document=True)
+    return jsonify(public_user(result or abort(404, "User not found.")))
+
+
+@app.delete("/api/users/<username>")
+@login_required(ADMIN)
+def delete_user(username):
+    if username == request.user["username"]:
+        abort(400, "You can't delete your own account.")
+    if not get_users().delete_one({"username": username}).deleted_count:
+        abort(404, "User not found.")
+    return jsonify(ok=True)
+
+
+# ---------- CLI ----------
 
 @app.cli.command("create-user")
 @click.argument("username")
+@click.option("--name", help="Full name shown in the app.")
+@click.option("--role", type=click.Choice(ROLES), default=ADMIN, show_default=True)
 @click.password_option()
-def create_user(username, password):
-    """Create or update a user: flask --app app create-user NAME"""
-    username = username.strip().lower()
-    users = get_users()
-    users.create_index("username", unique=True)
-    users.update_one(
+def create_user(username, name, role, password):
+    """Create or update a user: flask --app app create-user NAME --password PW"""
+    username = normalize_username(username)
+    ensure_indexes()
+    get_users().update_one(
         {"username": username},
-        {"$set": {"password_hash": generate_password_hash(password)}},
+        {"$set": {"name": name or username, "role": role,
+                  "password_hash": generate_password_hash(password)}},
         upsert=True,
     )
-    click.echo(f"User '{username}' saved.")
+    click.echo(f"User '{username}' saved as {role}.")
 
+
+@app.cli.command("seed-users")
+@click.option("--password-template", prompt=True, hide_input=True,
+              help='Starting password; "{first}" is replaced with the first name.')
+@click.option("--reset-passwords", is_flag=True, help="Also reset existing users' passwords.")
+def seed_users(password_template, reset_passwords):
+    """Create the initial admins and super admins. New accounts get the starting
+    password; existing accounts keep theirs unless --reset-passwords is given."""
+    ensure_indexes()
+    for name, role in SEED_USERS:
+        first = name.split()[0]
+        username = first.lower()
+        update = {"$set": {"name": name, "role": role}}
+        password = {"password_hash": generate_password_hash(password_template.replace("{first}", first))}
+        if reset_passwords:
+            update["$set"].update(password)
+        else:
+            update["$setOnInsert"] = password
+        result = get_users().update_one({"username": username}, update, upsert=True)
+        status = "created" if result.upserted_id else "updated"
+        click.echo(f"{status:8} {username:10} {role:10} {name}")
+
+
+# ---------- frontend ----------
 
 @app.route("/", defaults={"path": ""})
 @app.route("/<path:path>")

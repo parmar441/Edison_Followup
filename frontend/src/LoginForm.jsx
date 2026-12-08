@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { login } from "./api.js";
+import ErrorBox from "./ErrorBox.jsx";
 
 export default function LoginForm({ onLogin }) {
   const [username, setUsername] = useState("");
@@ -12,8 +13,7 @@ export default function LoginForm({ onLogin }) {
     setError("");
     setSubmitting(true);
     try {
-      const data = await login(username, password);
-      onLogin(data.username);
+      onLogin(await login(username, password));
     } catch (err) {
       setError(err.message);
       setPassword("");
@@ -23,31 +23,17 @@ export default function LoginForm({ onLogin }) {
   }
 
   return (
-    <main className="card">
+    <main className="card narrow">
       <h1>Log in</h1>
-      {error && <div className="error" role="alert">{error}</div>}
+      <ErrorBox message={error} />
       <form onSubmit={handleSubmit}>
-        <label htmlFor="username">Username</label>
-        <input
-          id="username"
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
-          autoComplete="username"
-          required
-          autoFocus
-        />
+        <label htmlFor="username">Phone number or username</label>
+        <input id="username" value={username} onChange={(e) => setUsername(e.target.value)}
+               autoComplete="username" placeholder="Phone number (admins: first name)" required autoFocus />
         <label htmlFor="password">Password</label>
-        <input
-          id="password"
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          autoComplete="current-password"
-          required
-        />
-        <button type="submit" disabled={submitting}>
-          {submitting ? "Logging in…" : "Log in"}
-        </button>
+        <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+               autoComplete="current-password" required />
+        <button type="submit" disabled={submitting}>{submitting ? "Logging in…" : "Log in"}</button>
       </form>
     </main>
   );
