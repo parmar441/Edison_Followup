@@ -51,7 +51,7 @@ export const deleteUser = (username) => del(`/api/users/${username}`);
 // Fridays (Sabha topic, Thal menu, Thal bookings)
 export const listFridays = () => request("/api/fridays");
 export const updateFriday = (day, changes) => patch(`/api/fridays/${day}`, changes);
-export const requestThal = (day, name) => post(`/api/fridays/${day}/thal`, name ? { name } : {});
+export const requestThal = (day, person) => post(`/api/fridays/${day}/thal`, person);
 export const decideThal = (day, id, status) => put(`/api/fridays/${day}/thal/${id}`, { status });
 export const cancelThal = (day, id) => del(`/api/fridays/${day}/thal/${id}`);
 

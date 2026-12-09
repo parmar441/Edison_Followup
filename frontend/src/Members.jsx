@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { createMember, deleteMember, listMembers, updateMember } from "./api.js";
 import ErrorBox from "./ErrorBox.jsx";
+import { useDialog } from "./Dialog.jsx";
+import { PlusIcon, SearchIcon } from "./icons.jsx";
 import { formatPhone } from "./format.js";
 
 const empty = { name: "", email: "", phone: "", notes: "" };
@@ -10,6 +12,7 @@ export default function Members({ isAdmin }) {
   const [form, setForm] = useState(null); // { id?, ...fields }
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
+  const { confirm } = useDialog();
 
   const load = () => listMembers().then(setMembers).catch((e) => setError(e.message));
   useEffect(() => { load(); }, []);
@@ -29,7 +32,8 @@ export default function Members({ isAdmin }) {
   }
 
   async function handleDelete(m) {
-    if (!confirm(`Delete ${m.name}? They will also be removed from all attendance lists.`)) return;
+    if (!(await confirm({ title: `Delete ${m.name}?`, message: "They will also be removed from all attendance lists.",
+                          confirmLabel: "Delete", danger: true }))) return;
     try {
       await deleteMember(m.id);
       load();
@@ -46,9 +50,12 @@ export default function Members({ isAdmin }) {
 
   return (
     <section>
-      <div className="row">
-        <h1>Members {members && <span className="muted">({members.length})</span>}</h1>
-        {isAdmin && !form && <button className="small" onClick={() => setForm({ ...empty })}>+ Add member</button>}
+      <div className="page-head">
+        <div>
+          <h1>Members</h1>
+          <p className="subtitle">{members ? `${members.length} people` : "Everyone in the community"}</p>
+        </div>
+        {isAdmin && !form && <button className="small" onClick={() => setForm({ ...empty })}><PlusIcon size={16} /> Add member</button>}
       </div>
       <ErrorBox message={error} />
 
@@ -74,7 +81,7 @@ export default function Members({ isAdmin }) {
         <p className="muted">No members yet.{isAdmin && " Add them here; Excel import is coming."}</p>
       ) : (
         <>
-          <input placeholder="Search by name, email or phone" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <div className="search"><SearchIcon size={18} /><input placeholder="Search by name, email or phone" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
           <ul className="list">
             {shown.map((m) => (
               <li key={m.id} className="list-item">

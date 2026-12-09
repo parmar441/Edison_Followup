@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { createUser, deleteUser, listUsers, updateUser } from "./api.js";
 import ErrorBox from "./ErrorBox.jsx";
+import { useDialog } from "./Dialog.jsx";
+import { PlusIcon } from "./icons.jsx";
 import { ROLE_LABEL } from "./roles.js";
 
 export default function Users({ me }) {
@@ -8,6 +10,7 @@ export default function Users({ me }) {
   const [form, setForm] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const { confirm, prompt } = useDialog();
 
   const load = () => listUsers().then(setUsers).catch((e) => setError(e.message));
   useEffect(() => { load(); }, []);
@@ -29,24 +32,29 @@ export default function Users({ me }) {
     run(async () => { await createUser(form); setForm(null); }, `Created ${form.username}.`);
   }
 
-  function handleResetPassword(u) {
-    const password = prompt(`New password for ${u.name} (at least 8 characters):`);
+  async function handleResetPassword(u) {
+    const password = await prompt({ title: `Reset password for ${u.name}`, message: "Enter a new password (at least 8 characters).",
+                                    type: "password", minLength: 8, confirmLabel: "Reset password" });
     if (password) run(() => updateUser(u.username, { password }), `Password reset for ${u.name}.`);
   }
 
-  function handleDelete(u) {
-    if (confirm(`Delete the account for ${u.name}?`)) run(() => deleteUser(u.username), `Deleted ${u.name}.`);
+  async function handleDelete(u) {
+    if (await confirm({ title: `Delete ${u.name}'s account?`, message: "They will no longer be able to log in.",
+                        confirmLabel: "Delete", danger: true })) run(() => deleteUser(u.username), `Deleted ${u.name}.`);
   }
 
   const field = (key) => ({ value: form[key], onChange: (e) => setForm({ ...form, [key]: e.target.value }) });
 
   return (
     <section>
-      <div className="row">
-        <h1>Users</h1>
+      <div className="page-head">
+        <div>
+          <h1>Users</h1>
+          <p className="subtitle">Who can log in, and their role</p>
+        </div>
         {!form && (
           <button className="small" onClick={() => setForm({ name: "", username: "", password: "", role: "admin" })}>
-            + Add user
+            <PlusIcon size={16} /> Add user
           </button>
         )}
       </div>

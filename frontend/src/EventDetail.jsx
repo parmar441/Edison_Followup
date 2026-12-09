@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { deleteEvent, getEvent, setAttendance, updateEvent } from "./api.js";
 import ErrorBox from "./ErrorBox.jsx";
+import { useDialog } from "./Dialog.jsx";
 import { formatPhone } from "./format.js";
 
 export default function EventDetail({ id, isAdmin, onBack }) {
@@ -8,6 +9,7 @@ export default function EventDetail({ id, isAdmin, onBack }) {
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState(null);
   const [error, setError] = useState("");
+  const { confirm } = useDialog();
 
   useEffect(() => {
     getEvent(id).then(setData).catch((e) => setError(e.message));
@@ -41,7 +43,8 @@ export default function EventDetail({ id, isAdmin, onBack }) {
   }
 
   async function handleDelete() {
-    if (!confirm(`Delete "${data.event.name}" and its attendance? This can't be undone.`)) return;
+    if (!(await confirm({ title: "Delete event?", message: `"${data.event.name}" and its attendance will be deleted. This can't be undone.`,
+                          confirmLabel: "Delete", danger: true }))) return;
     try {
       await deleteEvent(id);
       onBack();
@@ -50,7 +53,7 @@ export default function EventDetail({ id, isAdmin, onBack }) {
     }
   }
 
-  if (!data) return <section><button className="link" onClick={onBack}>← Events</button><ErrorBox message={error} />{!error && <p>Loading…</p>}</section>;
+  if (!data) return <section><button className="back" onClick={onBack}>← Events</button><ErrorBox message={error} />{!error && <p>Loading…</p>}</section>;
 
   const { event, members } = data;
   const presentCount = members.filter((m) => m.present).length;
@@ -62,7 +65,7 @@ export default function EventDetail({ id, isAdmin, onBack }) {
 
   return (
     <section>
-      <button className="link" onClick={onBack}>← Events</button>
+      <button className="back" onClick={onBack}>← Events</button>
       <ErrorBox message={error} />
 
       {editing ? (
@@ -83,7 +86,7 @@ export default function EventDetail({ id, isAdmin, onBack }) {
         </form>
       ) : (
         <>
-          <div className="row">
+          <div className="page-head">
             <h1>{event.name}</h1>
             {isAdmin && (
               <span className="actions">

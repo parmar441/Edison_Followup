@@ -347,6 +347,39 @@ def member_from(data):
     return member
 
 
+def starting_password(name):
+    """Starting password for a new member login, built from MEMBER_PASSWORD_TEMPLATE
+    (a private server setting; "{first}" is replaced with the first name)."""
+    template = os.environ.get("MEMBER_PASSWORD_TEMPLATE", "")
+    first = (name.split() or [""])[0]
+    if "{first}" not in template or not first:
+        return None
+    # Not held to MIN_PASSWORD_LENGTH: short first names give short starting passwords.
+    # Members are asked to change it; new passwords they choose must meet the minimum.
+    return template.replace("{first}", first[:1].upper() + first[1:])
+
+
+def ensure_member_login(member):
+    """Give a member a login (username = phone) if they don't have one yet.
+
+    Returns the starting password when a login was just created, otherwise None.
+    Existing logins (and their passwords and roles) are never changed.
+    """
+    phone = member.get("phone")
+    if not phone:
+        return None
+    password = starting_password(member.get("name", ""))
+    if not password:
+        app.logger.warning("MEMBER_PASSWORD_TEMPLATE is not set; no login created for a member")
+        return None
+    result = get_users().update_one(
+        {"username": phone},
+        {"$setOnInsert": {"username": phone, "name": member["name"], "role": MEMBER,
+                          "password_hash": generate_password_hash(password)}},
+        upsert=True)
+    return password if result.upserted_id else None
+
+
 def save_member(write):
     try:
         return write()
@@ -365,6 +398,7 @@ def list_members():
 def create_member():
     member = member_from(body())
     member["_id"] = save_member(lambda: get_db().members.insert_one(member)).inserted_id
+    ensure_member_login(member)
     return jsonify(public_member(member)), 201
 
 
@@ -374,7 +408,10 @@ def update_member(member_id):
     changes = member_from(body())
     result = save_member(lambda: get_db().members.find_one_and_update(
         {"_id": to_oid(member_id)}, {"$set": changes}, return_document=True))
-    return jsonify(public_member(result or abort(404, "Member not found.")))
+    if not result:
+        abort(404, "Member not found.")
+    ensure_member_login(result)
+    return jsonify(public_member(result))
 
 
 @app.delete("/api/members/<member_id>")
@@ -407,23 +444,25 @@ def friday_or_404(day):
     return day
 
 
+def display_name(b, raw):
+    """Booking name; when two different people share it, add the last 4 phone digits."""
+    name = b["name"]
+    same = {x["username"] for x in raw if x["name"].lower() == name.lower()}
+    if len(same) > 1 and b["username"].isdigit():
+        name = f"{name} (…{b['username'][-4:]})"
+    return name
+
+
 def public_friday(day, doc, user):
     is_admin = has_role(user, ADMIN)
     raw = (doc or {}).get("bookings", [])
-    # When two different people share a name, tag each with the last 4 digits of their username.
-    owners = {}
-    for b in raw:
-        owners.setdefault(b["name"].lower(), set()).add(b["username"])
     bookings = []
     for b in raw:
-        mine = b["username"] == user["username"]
+        mine = user["username"] in (b["username"], b.get("requested_by"))
         # Rejected requests are only shown to admins and to the person who asked.
         if b["status"] == "rejected" and not (is_admin or mine):
             continue
-        name = b["name"]
-        if len(owners[name.lower()]) > 1 and b["username"].isdigit():
-            name = f"{name} (…{b['username'][-4:]})"
-        bookings.append({"id": b["id"], "name": name, "status": b["status"], "mine": mine,
+        bookings.append({"id": b["id"], "name": display_name(b, raw), "status": b["status"], "mine": mine,
                          "booked_by": b.get("booked_by", b["username"]) if is_admin else None})
     doc = doc or {}
     return {"date": day, "topic": doc.get("topic", ""), "topic_description": doc.get("topic_description", ""),
@@ -466,19 +505,9 @@ def update_friday(day):
 def request_thal(day):
     friday_or_404(day)
     user = request.user
-    is_admin = has_role(user, ADMIN)
-    if day < date.today().isoformat() and not is_admin:
+    if day < date.today().isoformat() and not has_role(user, ADMIN):
         abort(400, "This Friday has already passed.")
-    # Admins may enter someone else's name (e.g. a family that called in).
-    name = text(body(), "name") if is_admin else ""
-    name = name or user.get("name", user["username"])
-    existing = get_db().fridays.find_one({"date": day}) or {}
-    if any(b["username"] == user["username"] and b["name"].lower() == name.lower() and b["status"] != "rejected"
-           for b in existing.get("bookings", [])):
-        abort(409, "This Thal request is already in.")
-    booking = {"id": str(ObjectId()), "username": user["username"], "name": name, "status": "pending",
-               "booked_by": user.get("name", user["username"]), "requested_at": now()}
-    get_db().fridays.update_one({"date": day}, {"$push": {"bookings": booking}}, upsert=True)
+    add_thal_booking(day, body(), booked_by=user.get("name", user["username"]), requested_by=user["username"])
     return friday_response(day), 201
 
 
@@ -504,7 +533,8 @@ def cancel_thal(day, booking_id):
     friday_or_404(day)
     match = {"id": booking_id}
     if not has_role(request.user, ADMIN):
-        match["username"] = request.user["username"]  # members can only cancel their own
+        # Members can only cancel requests that are theirs or that they made.
+        match["$or"] = [{"username": request.user["username"]}, {"requested_by": request.user["username"]}]
     result = get_db().fridays.update_one({"date": day}, {"$pull": {"bookings": match}})
     if not result.modified_count:
         abort(404, "Booking not found.")
@@ -531,16 +561,16 @@ def too_many_bookings():
 
 @app.get("/api/public/fridays")
 def public_fridays():
-    """Upcoming Fridays with a status only: no names, topics or menus."""
+    """Upcoming Fridays with who has booked Thal (names and status only, no contact details)."""
     today = date.today().isoformat()
-    docs = {d["date"]: d for d in get_db().fridays.find({"date": {"$gte": today}}, {"date": 1, "bookings.status": 1})}
+    docs = {d["date"]: d for d in get_db().fridays.find(
+        {"date": {"$gte": today}}, {"date": 1, "bookings.name": 1, "bookings.status": 1, "bookings.username": 1})}
     result = []
     for day in schedule_dates():
         if day < today:
             continue
-        statuses = {b["status"] for b in docs.get(day, {}).get("bookings", [])}
-        status = "confirmed" if "approved" in statuses else "requested" if "pending" in statuses else "open"
-        result.append({"date": day, "status": status})
+        raw = [b for b in docs.get(day, {}).get("bookings", []) if b["status"] != "rejected"]
+        result.append({"date": day, "bookings": [{"name": display_name(b, raw), "status": b["status"]} for b in raw]})
     return jsonify(result)
 
 
@@ -550,17 +580,25 @@ def public_book_thal():
     day = friday_or_404(str(data.get("date", "")))
     if day < date.today().isoformat():
         abort(400, "This Friday has already passed.")
+    if too_many_bookings():
+        abort(429, "Too many requests. Please try again later.")
+    member, new_password = add_thal_booking(day, data, booked_by="Online form")
+    result = {"ok": True, "date": day, "name": member["name"]}
+    if new_password:  # only shown once, to the person who just signed up
+        result["login"] = {"username": member["phone"], "password": new_password}
+    return jsonify(result), 201
+
+
+def add_thal_booking(day, data, booked_by, requested_by=None):
+    """Register the person in the members list (or reuse them by phone) and add a pending Thal request."""
     name = text(data, "name", required=True)
     phone = clean_phone(data.get("phone"), required=True)
     email = clean_email(data.get("email"), required=True)
-    if too_many_bookings():
-        abort(429, "Too many requests. Please try again later.")
 
-    # Add the person to the members list, or reuse their record if the phone is known.
     members = get_db().members
     member = members.find_one({"phone": phone})
     if not member:
-        member = {"name": name, "phone": phone, "email": email, "notes": "Added from the Thal booking form"}
+        member = {"name": name, "phone": phone, "email": email, "notes": ""}
         try:
             members.insert_one(member)
         except DuplicateKeyError:  # someone with this phone was added at the same moment
@@ -570,12 +608,14 @@ def public_book_thal():
 
     existing = get_db().fridays.find_one({"date": day}) or {}
     if any(b["username"] == phone and b["status"] != "rejected" for b in existing.get("bookings", [])):
-        abort(409, "You have already requested Thal for this Friday.")
+        abort(409, f"{member['name']} has already requested Thal for this Friday.")
     # The phone number is used as the username so it matches the member's future login.
     booking = {"id": str(ObjectId()), "username": phone, "name": member["name"], "status": "pending",
-               "booked_by": "Online form", "requested_at": now()}
+               "booked_by": booked_by, "requested_at": now()}
+    if requested_by:
+        booking["requested_by"] = requested_by
     get_db().fridays.update_one({"date": day}, {"$push": {"bookings": booking}}, upsert=True)
-    return jsonify(ok=True, date=day, name=member["name"]), 201
+    return member, ensure_member_login(member)
 
 
 # ---------- users (super admins only) ----------
@@ -679,6 +719,18 @@ def seed_users(password_template, reset_passwords):
         result = get_users().update_one({"username": username}, update, upsert=True)
         status = "created" if result.upserted_id else "updated"
         click.echo(f"{status:8} {username:10} {role:10} {name}")
+
+
+@app.cli.command("create-member-logins")
+def create_member_logins():
+    """Give every member with a phone number a login, if they don't have one yet."""
+    ensure_indexes()
+    created = 0
+    for member in get_db().members.find({"phone": {"$gt": ""}}):
+        if ensure_member_login(member):
+            created += 1
+            click.echo(f"created login for {member['name']}")
+    click.echo(f"{created} login(s) created.")
 
 
 # ---------- frontend ----------

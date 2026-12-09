@@ -3,7 +3,7 @@ import { changePassword } from "./api.js";
 import ErrorBox from "./ErrorBox.jsx";
 import { ROLE_LABEL } from "./roles.js";
 
-export default function Account({ user }) {
+export default function Account({ user, onLogout }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirmNext, setConfirmNext] = useState("");
@@ -26,7 +26,13 @@ export default function Account({ user }) {
 
   return (
     <section>
-      <h1>My account</h1>
+      <div className="page-head">
+        <div>
+          <h1>My account</h1>
+          <p className="subtitle">Your details and password</p>
+        </div>
+        <button className="ghost small" onClick={onLogout}>Log out</button>
+      </div>
       <p className="muted">
         {user.name} · username <strong>{user.username}</strong> · {ROLE_LABEL[user.role]}
       </p>

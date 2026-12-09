@@ -6,14 +6,17 @@ import EventDetail from "./EventDetail.jsx";
 import Members from "./Members.jsx";
 import Users from "./Users.jsx";
 import Account from "./Account.jsx";
-import Schedule from "./Schedule.jsx";
+import Thal from "./Thal.jsx";
+import Sabha from "./Sabha.jsx";
 import BookThal from "./BookThal.jsx";
+import Brand from "./Brand.jsx";
 import { ROLE_LABEL, atLeast } from "./roles.js";
+import { BookIcon, CalendarIcon, LogoutIcon, PeopleIcon, ShieldIcon, ThalIcon, UserIcon } from "./icons.jsx";
 
 export default function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [view, setView] = useState({ page: "fridays" });
+  const [view, setView] = useState({ page: "sabha" });
   const [publicPath, setPublicPath] = useState(window.location.pathname);
 
   useEffect(() => {
@@ -32,10 +35,12 @@ export default function App() {
   async function handleLogout() {
     await logout().catch(() => {});
     setUser(null);
-    setView({ page: "fridays" });
+    setView({ page: "sabha" });
   }
 
-  if (loading) return <main className="card narrow">Loading…</main>;
+  if (loading) {
+    return <div className="splash"><Brand /><div className="spinner" aria-label="Loading" /></div>;
+  }
   if (!user) {
     // Public page: /book (no login needed). Everything else shows the login form.
     const goTo = (path) => { window.history.pushState(null, "", path); setPublicPath(path); };
@@ -45,12 +50,14 @@ export default function App() {
 
   const isAdmin = atLeast(user, "admin");
   const tabs = [
-    ["fridays", "Fridays"],
-    ["events", "Events"],
-    ...(isAdmin ? [["members", "Members"], ["users", "Users"]] : []),
-    ["account", "My account"],
+    ["sabha", "Sabha", BookIcon],
+    ["thal", "Thal", ThalIcon],
+    ["events", "Events", CalendarIcon],
+    ...(isAdmin ? [["members", "Members", PeopleIcon], ["users", "Users", ShieldIcon]] : []),
+    ["account", "Account", UserIcon],
   ];
-  const go = (page) => setView({ page });
+  const go = (page) => { setView({ page }); window.scrollTo(0, 0); };
+  const isActive = (page) => view.page === page || (page === "events" && view.page === "event");
 
   let content;
   if (view.page === "event") {
@@ -60,33 +67,48 @@ export default function App() {
   } else if (view.page === "users" && isAdmin) {
     content = <Users me={user} />;
   } else if (view.page === "account") {
-    content = <Account user={user} />;
+    content = <Account user={user} onLogout={handleLogout} />;
   } else if (view.page === "events") {
     content = <Events isAdmin={isAdmin} onOpen={(id) => setView({ page: "event", id })} />;
+  } else if (view.page === "thal") {
+    content = <Thal user={user} />;
   } else {
-    content = <Schedule user={user} />;
+    content = <Sabha user={user} />;
   }
+
   return (
     <div className="layout">
       <header className="topbar">
-        <strong>Edison Followup</strong>
-        <nav>
-          {tabs.map(([page, label]) => (
-            <button
-              key={page}
-              className={`tab ${view.page === page || (page === "events" && view.page === "event") ? "active" : ""}`}
-              onClick={() => go(page)}
-            >
-              {label}
+        <div className="topbar-inner">
+          <Brand small />
+          <nav className="top-nav">
+            {tabs.map(([page, label, Icon]) => (
+              <button key={page} className={`tab ${isActive(page) ? "active" : ""}`} onClick={() => go(page)}>
+                <Icon size={18} /> {label}
+              </button>
+            ))}
+          </nav>
+          <div className="who">
+            <span className="avatar" aria-hidden="true">{user.name.charAt(0)}</span>
+            <span className="who-text">
+              <span className="who-name">{user.name}</span>
+              <span className="who-role">{ROLE_LABEL[user.role]}</span>
+            </span>
+            <button className="icon-btn" title="Log out" aria-label="Log out" onClick={handleLogout}>
+              <LogoutIcon size={18} />
             </button>
-          ))}
-        </nav>
-        <span className="who">
-          {user.name} <span className="badge">{ROLE_LABEL[user.role]}</span>
-          <button className="link" onClick={handleLogout}>Log out</button>
-        </span>
+          </div>
+        </div>
       </header>
       <main className="page">{content}</main>
+      <nav className="bottom-nav" aria-label="Main">
+        {tabs.map(([page, label, Icon]) => (
+          <button key={page} className={isActive(page) ? "active" : ""} onClick={() => go(page)}>
+            <Icon size={22} />
+            <span>{label}</span>
+          </button>
+        ))}
+      </nav>
     </div>
   );
 }

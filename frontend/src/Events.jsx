@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { createEvent, listEvents } from "./api.js";
 import ErrorBox from "./ErrorBox.jsx";
+import DateBlock from "./DateBlock.jsx";
+import { PinIcon, PlusIcon } from "./icons.jsx";
 
 const today = () => new Date().toISOString().slice(0, 10);
 const empty = () => ({ name: "", date: today(), location: "", description: "" });
@@ -30,9 +32,12 @@ export default function Events({ isAdmin, onOpen }) {
 
   return (
     <section>
-      <div className="row">
-        <h1>Events</h1>
-        {isAdmin && !form && <button className="small" onClick={() => setForm(empty())}>+ New event</button>}
+      <div className="page-head">
+        <div>
+          <h1>Events</h1>
+          <p className="subtitle">{isAdmin ? "Create events and take attendance" : "Events and who attended"}</p>
+        </div>
+        {isAdmin && !form && <button className="small" onClick={() => setForm(empty())}><PlusIcon size={16} /> New event</button>}
       </div>
       <ErrorBox message={error} />
 
@@ -57,17 +62,19 @@ export default function Events({ isAdmin, onOpen }) {
       {events === null ? <p>Loading…</p> : events.length === 0 ? (
         <p className="muted">No events yet.{isAdmin && " Create one to start taking attendance."}</p>
       ) : (
-        <ul className="list">
+        <div className="cards">
           {events.map((ev) => (
-            <li key={ev.id} className="list-item clickable" onClick={() => onOpen(ev.id)}>
-              <div>
-                <strong>{ev.name}</strong>
-                <div className="muted">{ev.date}{ev.location && ` · ${ev.location}`}</div>
+            <article key={ev.id} className="friday-card clickable" onClick={() => onOpen(ev.id)}
+                     tabIndex={0} onKeyDown={(e) => e.key === "Enter" && onOpen(ev.id)}>
+              <DateBlock day={ev.date} />
+              <div className="friday-body">
+                <h3 className="card-title">{ev.name}</h3>
+                {ev.location && <p className="card-desc"><PinIcon size={14} /> {ev.location}</p>}
               </div>
-              <span className="count">{ev.present_count} present</span>
-            </li>
+              <div className="friday-side"><span className="count-pill">{ev.present_count} attended</span></div>
+            </article>
           ))}
-        </ul>
+        </div>
       )}
     </section>
   );
