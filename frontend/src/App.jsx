@@ -71,9 +71,9 @@ export default function App() {
   } else if (page === "events") {
     content = <Events isAdmin={isAdmin} onOpen={(id) => setView({ page: "event", id })} />;
   } else if (page === "thal") {
-    content = <Thal user={user} />;
+    content = <Thal key={view.n} user={user} openDate={view.open} />;
   } else {
-    content = <Sabha user={user} />;
+    content = <Sabha user={user} onBookThal={(day) => { setView({ page: "thal", open: day, n: Date.now() }); window.scrollTo(0, 0); }} />;
   }
 
   return (

@@ -481,20 +481,33 @@ def display_name(b, raw):
     return name
 
 
+def thal_status(doc):
+    """open (nobody yet), requested (waiting for approval) or approved (not available any more)."""
+    active = [b for b in (doc or {}).get("bookings", []) if b["status"] != "rejected"]
+    if any(b["status"] == "approved" for b in active):
+        return "approved"
+    return "requested" if active else "open"
+
+
 def public_friday(day, doc, user):
+    """Admins and Kitchen Sevaks see every booking and the notes. Members only see the
+    status color, plus the bookings they made themselves."""
     is_approver = has_role(user, KITCHEN)
-    raw = (doc or {}).get("bookings", [])
+    doc = doc or {}
+    raw = doc.get("bookings", [])
     bookings = []
     for b in raw:
         mine = user["username"] in (b["username"], b.get("requested_by"))
-        # Rejected requests are only shown to admins and to the person who asked.
-        if b["status"] == "rejected" and not (is_approver or mine):
+        if not (is_approver or mine):
             continue
         bookings.append({"id": b["id"], "name": display_name(b, raw), "status": b["status"], "mine": mine,
                          "booked_by": b.get("booked_by", b["username"]) if is_approver else None})
-    doc = doc or {}
-    return {"date": day, "topic": doc.get("topic", ""), "topic_description": doc.get("topic_description", ""),
-            "menu": doc.get("menu", ""), "bookings": bookings}
+    result = {"date": day, "topic": doc.get("topic", ""), "topic_description": doc.get("topic_description", ""),
+              "event": doc.get("event", ""), "event_description": doc.get("event_description", ""),
+              "menu": doc.get("menu", ""), "thal_status": thal_status(doc), "bookings": bookings}
+    if is_approver:
+        result["notes"] = doc.get("notes", "")
+    return result
 
 
 @app.get("/api/fridays")
@@ -514,16 +527,21 @@ def update_friday(day):
     friday_or_404(day)
     data = body()
     changes = {}
-    if ("topic" in data or "topic_description" in data) and not has_role(request.user, ADMIN):
-        abort(403, "Only admins can change the Sabha topic.")
-    if "topic" in data:
-        changes["topic"] = text(data, "topic")
-    if "topic_description" in data:
-        changes["topic_description"] = text(data, "topic_description", max_len=500)
+    admin_fields = ("topic", "topic_description", "event", "event_description")
+    if any(k in data for k in admin_fields) and not has_role(request.user, ADMIN):
+        abort(403, "Only admins can change the Sabha topic or event.")
+    for key in admin_fields:
+        if key in data:
+            changes[key] = text(data, key, max_len=200 if key in ("topic", "event") else 500)
+    if "notes" in data:  # admins and Kitchen Sevaks
+        changes["notes"] = text(data, "notes", max_len=500)
     if "menu" in data:
         if request.user.get("role") != KITCHEN:
             abort(403, "Only Kitchen Sevaks can change the menu.")
-        changes["menu"] = text(data, "menu", max_len=500)
+        menu = text(data, "menu", max_len=500)
+        if menu and thal_status(get_db().fridays.find_one({"date": day})) != "approved":
+            abort(400, "The menu can be added once a Thal is approved for this Friday.")
+        changes["menu"] = menu
     if not changes:
         abort(400, "Nothing to update.")
     get_db().fridays.update_one({"date": day}, {"$set": changes}, upsert=True)
@@ -596,17 +614,12 @@ def too_many_bookings():
 
 @app.get("/api/public/fridays")
 def public_fridays():
-    """Upcoming Fridays with who has booked Thal (names and status only, no contact details)."""
+    """Upcoming Fridays with their Thal status only (no names) and any event that replaces Sabha."""
     today = date.today().isoformat()
     docs = {d["date"]: d for d in get_db().fridays.find(
-        {"date": {"$gte": today}}, {"date": 1, "bookings.name": 1, "bookings.status": 1, "bookings.username": 1})}
-    result = []
-    for day in schedule_dates():
-        if day < today:
-            continue
-        raw = [b for b in docs.get(day, {}).get("bookings", []) if b["status"] != "rejected"]
-        result.append({"date": day, "bookings": [{"name": display_name(b, raw), "status": b["status"]} for b in raw]})
-    return jsonify(result)
+        {"date": {"$gte": today}}, {"date": 1, "event": 1, "bookings.status": 1})}
+    return jsonify([{"date": day, "thal_status": thal_status(docs.get(day)), "event": docs.get(day, {}).get("event", "")}
+                    for day in schedule_dates() if day >= today])
 
 
 @app.post("/api/public/thal")
@@ -625,8 +638,8 @@ def public_book_thal():
 
 
 def is_locked(doc):
-    """A Friday is locked once any Thal for it has been approved."""
-    return any(b["status"] == "approved" for b in (doc or {}).get("bookings", []))
+    """A Friday is locked (not available) once any Thal for it has been approved."""
+    return thal_status(doc) == "approved"
 
 
 def add_thal_booking(day, data, booked_by, requested_by=None):
@@ -635,7 +648,7 @@ def add_thal_booking(day, data, booked_by, requested_by=None):
     phone = clean_phone(data.get("phone"), required=True)
     email = clean_email(data.get("email"), required=True)
     if is_locked(get_db().fridays.find_one({"date": day})):
-        abort(409, "This Friday is already approved, so no more Thals can be added.")
+        abort(409, "This Friday is not available. A Thal is already approved for it.")
 
     members = get_db().members
     member = members.find_one({"phone": phone})

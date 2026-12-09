@@ -2,11 +2,9 @@ import { useEffect, useState } from "react";
 import { bookThalPublic, listPublicFridays } from "./api.js";
 import Brand from "./Brand.jsx";
 import ErrorBox from "./ErrorBox.jsx";
-import FridayCalendar, { CalendarLegend, thalStatus } from "./FridayCalendar.jsx";
+import FridayCalendar, { CalendarLegend, EventsNeedingThal, thalStatus } from "./FridayCalendar.jsx";
 import { formatPhone, prettyDate } from "./format.js";
 import Modal from "./Modal.jsx";
-
-const STATUS_LABEL = { pending: "Requested", approved: "Already approved" };
 
 export default function BookThal({ onLogin }) {
   const [fridays, setFridays] = useState(null);
@@ -27,8 +25,8 @@ export default function BookThal({ onLogin }) {
     setSubmitting(true);
     try {
       const result = await bookThalPublic({ date: open, ...person });
-      setFridays((list) => list.map((f) => (f.date === result.date
-        ? { ...f, bookings: [...f.bookings, { name: result.name, status: "pending" }] } : f)));
+      setFridays((list) => list.map((f) => (f.date === result.date && f.thal_status === "open"
+        ? { ...f, thal_status: "requested" } : f)));
       setOpen(null);
       setDone(result);
     } catch (err) {
@@ -39,7 +37,9 @@ export default function BookThal({ onLogin }) {
   }
 
   const selected = fridays?.find((f) => f.date === open);
-  const locked = selected && thalStatus(selected.bookings) === "approved";
+  const status = selected && thalStatus(selected);
+  const locked = status === "approved";
+  const openDay = (day) => { setFormError(""); setOpen(day); };
   const field = (key) => ({ value: person[key], onChange: (e) => setPerson({ ...person, [key]: e.target.value }) });
 
   if (done) {
@@ -58,7 +58,7 @@ export default function BookThal({ onLogin }) {
                 <dt>Username</dt><dd>{formatPhone(done.login.username)}</dd>
                 <dt>Password</dt><dd>{done.login.password}</dd>
               </dl>
-              <span className="muted">Please change your password under <em>Account</em> after logging in.</span>
+              <span className="muted">You can change your password from the menu under your name after logging in.</span>
             </div>
           )}
           <button className="block" onClick={() => setDone(null)}>Book another Friday</button>
@@ -77,36 +77,28 @@ export default function BookThal({ onLogin }) {
         <ErrorBox message={error} />
         {fridays === null ? (!error && <div className="spinner center-spinner" aria-label="Loading" />) : (
           <>
+            <EventsNeedingThal fridays={fridays} today="" onBook={openDay} />
             <CalendarLegend />
-            <FridayCalendar fridays={fridays} selected={open}
-                            onSelect={(day) => { setFormError(""); setOpen(day); }} />
+            <FridayCalendar fridays={fridays} selected={open} onSelect={openDay} />
           </>
         )}
         <button className="link center" onClick={onLogin}>Already have an account? Log in</button>
       </main>
 
       {selected && (
-        <Modal title={prettyDate(selected.date)} subtitle={locked ? "Already approved" : "Book a Thal for this Friday"} onClose={() => setOpen(null)}>
-          {selected.bookings.length === 0 ? (
-            <div className="taken">No one has booked yet, so you'd be the first.</div>
-          ) : locked ? (
+        <Modal title={prettyDate(selected.date)}
+               subtitle={locked ? "Not available" : selected.event ? `Event: ${selected.event}` : "Book a Thal for this Friday"}
+               onClose={() => setOpen(null)}>
+          {selected.event && <div className="event-note">★ <strong>{selected.event}</strong> (no Sabha this Friday)</div>}
+          {locked ? (
             <div className="locked">
-              This Friday is already approved, so no more Thals can be added.
-              <div className="chips">
-                {selected.bookings.map((b, i) => (
-                  <span key={i} className={`chip ${b.status}`}>{b.name} · {STATUS_LABEL[b.status]}</span>
-                ))}
-              </div>
+              Not available. A Thal is already approved for this Friday.
               <p className="muted" style={{ margin: ".5rem 0 0" }}>Please pick another Friday.</p>
             </div>
           ) : (
-            <div className="taken">
-              Already booked (you can still add yourself):
-              <div className="chips">
-                {selected.bookings.map((b, i) => (
-                  <span key={i} className={`chip ${b.status}`}>{b.name} · {STATUS_LABEL[b.status]}</span>
-                ))}
-              </div>
+            <div className={`status-note ${status}`}>
+              {status === "open" ? "No one has booked yet, so you'd be the first."
+                : "Someone has already requested this Friday. You can still request it too."}
             </div>
           )}
           <ErrorBox message={formError} />
