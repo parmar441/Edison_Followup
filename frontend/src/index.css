@@ -62,7 +62,7 @@ p { margin: 0 0 .75rem; }
   display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
   font-weight: 700; color: #fff; background: linear-gradient(135deg, var(--red), var(--saffron));
 }
-.who-text { display: flex; flex-direction: column; line-height: 1.15; }
+.who-text { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }
 .who-name { font-weight: 600; font-size: .9rem; }
 .who-role { font-size: .75rem; color: var(--muted); }
 .page { width: 100%; max-width: 900px; margin: 0 auto; padding: 1.75rem 1.25rem 3rem; flex: 1; }
@@ -289,18 +289,17 @@ input[type="checkbox"] { width: 1.25rem; height: 1.25rem; margin: 0; accent-colo
 .login-box dd { margin: 0; font-weight: 700; font-family: ui-monospace, Consolas, monospace; }
 
 /* ============ Year calendar (Thal) ============ */
-.year-cal { display: grid; grid-template-columns: repeat(4, 1fr); gap: .75rem; margin-bottom: 1rem; }
-.auth-card .year-cal { grid-template-columns: repeat(3, 1fr); gap: .5rem; }
-.month-tile { padding: .7rem .75rem .8rem; background: var(--card); border: 1px solid var(--border);
-              border-radius: 12px; box-shadow: 0 1px 2px rgba(60, 40, 20, .04); transition: border-color .15s, box-shadow .15s; }
-.month-tile.current { border-color: var(--saffron); box-shadow: 0 0 0 3px rgba(240, 162, 58, .15); }
-.month-head { display: flex; align-items: baseline; justify-content: space-between; gap: .3rem; margin-bottom: .55rem;
-              padding-bottom: .4rem; border-bottom: 1px solid #f3ece2; }
-.month-name { font-family: var(--serif); font-weight: 700; color: var(--navy-dark); }
-.month-year { font-size: .72rem; color: var(--muted); }
-.month-days { display: flex; flex-wrap: wrap; gap: .35rem; }
+.year-cal { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1.25rem; margin-bottom: 1rem; padding: .5rem 1rem;
+            background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.auth-card .year-cal { grid-template-columns: 1fr; padding: .25rem .75rem; box-shadow: none; }
+.month-row { display: flex; align-items: center; gap: .75rem; padding: .55rem 0; border-bottom: 1px solid #f3ece2; }
+.month-row.current .month-name { color: var(--red); }
+.month-label { display: flex; flex-direction: column; width: 3.2rem; flex: none; line-height: 1.1; }
+.month-name { font-family: var(--serif); font-weight: 700; font-size: 1.05rem; color: var(--navy-dark); }
+.month-year { font-size: .7rem; color: var(--muted); }
+.month-days { display: grid; grid-template-columns: repeat(5, 2.6rem); gap: .4rem; }
 button.day-btn {
-  position: relative; flex-direction: column; gap: 0; width: 2.4rem; height: 2.6rem; padding: 0;
+  flex-direction: column; gap: 0; width: 2.6rem; height: 2.6rem; padding: 0;
   color: var(--navy-dark); background: var(--navy-soft); border: 1px solid transparent; border-radius: 10px;
 }
 button.day-btn:hover:not(:disabled) { background: #dce1f3; }
@@ -309,26 +308,26 @@ button.day-btn:hover:not(:disabled) { background: #dce1f3; }
 button.day-btn.requested { color: var(--amber); background: var(--amber-soft); }
 button.day-btn.requested:hover:not(:disabled) { background: #ffe8b3; }
 button.day-btn.requested .day-dot { background: var(--saffron); }
-button.day-btn.confirmed { color: var(--green); background: var(--green-soft); }
-button.day-btn.confirmed:hover:not(:disabled) { background: #cdeedb; }
-button.day-btn.confirmed .day-dot { background: var(--green); }
+button.day-btn.approved { color: var(--green); background: var(--green-soft); }
+button.day-btn.approved:hover:not(:disabled) { background: #cdeedb; }
+button.day-btn.approved .day-dot { background: var(--green); }
 button.day-btn.past { opacity: .45; }
 button.day-btn.selected, button.day-btn.selected:hover:not(:disabled) {
   color: #fff; background: var(--red); border-color: var(--red-dark); box-shadow: 0 3px 10px rgba(217, 67, 43, .35); opacity: 1; }
-#thal-detail { scroll-margin-top: 80px; }
 button.day-btn.selected .day-dot { background: #fff; }
 .cal-legend { display: flex; flex-wrap: wrap; gap: 1rem; margin: 0 0 .75rem; font-size: .82rem; color: var(--muted); }
 .cal-legend span { display: inline-flex; align-items: center; gap: .35rem; }
 .cal-legend .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
 .dot.open { background: #b7c0e6; }
 .dot.requested { background: var(--saffron); }
-.dot.confirmed { background: var(--green); }
+.dot.approved { background: var(--green); }
+.locked { padding: .7rem .9rem; margin-bottom: 1rem; color: var(--green); background: var(--green-soft);
+          border: 1px solid #a9dcbd; border-radius: 10px; font-size: .9rem; }
 
-@media (max-width: 900px) { .year-cal { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 760px) {
-  .year-cal, .auth-card .year-cal { grid-template-columns: repeat(2, 1fr); gap: .5rem; }
-  .month-tile { padding: .6rem; }
-  button.day-btn { width: 2.25rem; height: 2.5rem; }
+  .year-cal { grid-template-columns: 1fr; padding: .25rem .75rem; }
+  .month-days { grid-template-columns: repeat(5, 2.5rem); gap: .35rem; }
+  button.day-btn { width: 2.5rem; height: 2.5rem; }
 }
 
 /* ============ Pop-up sheet (Friday details / booking) ============ */
@@ -358,3 +357,32 @@ button.day-btn.selected .day-dot { background: #fff; }
   .sheet-head { position: relative; }
 }
 @keyframes slideup { from { transform: translateY(40px); opacity: 0; } }
+
+/* ============ Name menu ============ */
+.user-menu { position: relative; }
+button.who { gap: .6rem; padding: .3rem .5rem .3rem .3rem; color: var(--text); background: transparent; border-radius: 999px; font-weight: 400; }
+button.who:hover:not(:disabled) { background: var(--navy-soft); }
+.chevron { color: var(--muted); font-size: .8rem; }
+.menu-pop { position: absolute; right: 0; top: calc(100% + .4rem); z-index: 40; min-width: 220px; padding: .4rem;
+            background: #fff; border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 14px 40px rgba(60, 40, 20, .15);
+            animation: pop .12s ease-out; }
+.menu-head { display: flex; flex-direction: column; padding: .5rem .6rem .6rem; margin-bottom: .3rem; border-bottom: 1px solid #f3ece2; }
+.menu-pop button { width: 100%; justify-content: flex-start; gap: .6rem; padding: .55rem .6rem; color: var(--text);
+                   background: none; font-weight: 500; border-radius: 8px; }
+.menu-pop button:hover:not(:disabled) { background: var(--navy-soft); }
+.menu-pop button.danger-text { color: var(--red); }
+.menu-pop button.danger-text:hover:not(:disabled) { background: #fdeeea; }
+@media (max-width: 760px) { .chevron { display: none; } button.who { padding: .2rem; } }
+
+/* ============ Upcoming bookings (Kitchen Sevaks / admins) ============ */
+.bookings-list { margin-bottom: 1.5rem; }
+.bookings-list .section-label { margin-top: .25rem; }
+.booking-row .menu-line { margin-top: .5rem; }
+.count-pill.waiting { color: var(--amber); background: var(--amber-soft); }
+.open-link { margin-left: auto; font-size: .85rem; font-weight: 600; color: var(--navy); white-space: nowrap; }
+.empty-note { padding: .9rem 1rem; background: var(--card); border: 1px dashed var(--border); border-radius: var(--radius); }
+@media (max-width: 760px) {
+  .booking-row .friday-side { justify-content: space-between; align-items: center; }
+}
+.sheet-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
+.sheet-label-row .small-link { margin: 0; padding: 0 !important; }

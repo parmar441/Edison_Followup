@@ -1,4 +1,4 @@
-# Edison_Followup
+# Edison Events
 
 ## Login page
 
@@ -14,9 +14,11 @@ For frontend development, run `npm run dev` in `frontend/` (http://localhost:517
 
 ## Accounts and roles
 
-- **Member**: sees the Fridays schedule and events (who attended, names only); can request Thal.
-- **Admin**: everything a member can, plus create/edit events, take attendance, manage members and users, edit Sabha topics, approve Thal requests.
-- **Super admin**: everything an admin can, plus add/change the Thal menu.
+- **Member**: sees Sabha topics, Thal and events (who attended, names only); can book Thal.
+- **Kitchen Sevak**: sees only the Thal tab; approves Thal requests and is the only role that adds or edits the menu.
+- **Admin**: everything else: events and attendance, members, users, Sabha topics, and approving Thal requests.
+
+Once a Friday has an approved Thal, it is locked and no more Thals can be added for it.
 
 Anyone can request a Thal without logging in at `/book`; they are added to the members list and an admin approves the request.
 

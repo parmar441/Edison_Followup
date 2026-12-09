@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 import { bookThalPublic, listPublicFridays } from "./api.js";
 import Brand from "./Brand.jsx";
 import ErrorBox from "./ErrorBox.jsx";
-import FridayCalendar, { CalendarLegend } from "./FridayCalendar.jsx";
+import FridayCalendar, { CalendarLegend, thalStatus } from "./FridayCalendar.jsx";
 import { formatPhone, prettyDate } from "./format.js";
 import Modal from "./Modal.jsx";
 
-const STATUS_LABEL = { pending: "Requested", approved: "Confirmed" };
+const STATUS_LABEL = { pending: "Requested", approved: "Already approved" };
 
 export default function BookThal({ onLogin }) {
   const [fridays, setFridays] = useState(null);
@@ -39,6 +39,7 @@ export default function BookThal({ onLogin }) {
   }
 
   const selected = fridays?.find((f) => f.date === open);
+  const locked = selected && thalStatus(selected.bookings) === "approved";
   const field = (key) => ({ value: person[key], onChange: (e) => setPerson({ ...person, [key]: e.target.value }) });
 
   if (done) {
@@ -72,7 +73,7 @@ export default function BookThal({ onLogin }) {
       <Brand />
       <main className="auth-card wide">
         <h1>Book a Thal</h1>
-        <p className="subtitle">Tap a Friday to book. More than one family can bring Thal on the same Friday. An admin will confirm your request.</p>
+        <p className="subtitle">Pick any Friday to book a Thal. You can book as many Fridays as you like. We'll confirm your booking.</p>
         <ErrorBox message={error} />
         {fridays === null ? (!error && <div className="spinner center-spinner" aria-label="Loading" />) : (
           <>
@@ -85,9 +86,19 @@ export default function BookThal({ onLogin }) {
       </main>
 
       {selected && (
-        <Modal title={prettyDate(selected.date)} subtitle="Book a Thal for this Friday" onClose={() => setOpen(null)}>
+        <Modal title={prettyDate(selected.date)} subtitle={locked ? "Already approved" : "Book a Thal for this Friday"} onClose={() => setOpen(null)}>
           {selected.bookings.length === 0 ? (
             <div className="taken">No one has booked yet, so you'd be the first.</div>
+          ) : locked ? (
+            <div className="locked">
+              This Friday is already approved, so no more Thals can be added.
+              <div className="chips">
+                {selected.bookings.map((b, i) => (
+                  <span key={i} className={`chip ${b.status}`}>{b.name} · {STATUS_LABEL[b.status]}</span>
+                ))}
+              </div>
+              <p className="muted" style={{ margin: ".5rem 0 0" }}>Please pick another Friday.</p>
+            </div>
           ) : (
             <div className="taken">
               Already booked (you can still add yourself):
@@ -99,7 +110,7 @@ export default function BookThal({ onLogin }) {
             </div>
           )}
           <ErrorBox message={formError} />
-          <form onSubmit={handleSubmit}>
+          {!locked && <form onSubmit={handleSubmit}>
             <label htmlFor="b-name">Full name</label>
             <input id="b-name" {...field("name")} autoComplete="name" required autoFocus />
             <label htmlFor="b-phone">Phone number</label>
@@ -107,7 +118,7 @@ export default function BookThal({ onLogin }) {
             <label htmlFor="b-email">Email</label>
             <input id="b-email" type="email" {...field("email")} autoComplete="email" required />
             <button type="submit" className="block" disabled={submitting}>{submitting ? "Sending…" : "Request Thal"}</button>
-          </form>
+          </form>}
         </Modal>
       )}
     </div>

@@ -1,13 +1,13 @@
-// Year view: one tile per month, each listing that month's Fridays as tappable dates.
-// Each date is colored by its Thal status (open / requested / confirmed).
+// Compact year view: one row per month ("Dec 2026  11 18 25"), Fridays as tappable dates
+// colored by Thal status. Two columns of months on wide screens, one on phones.
 
 export function thalStatus(bookings) {
   const active = bookings.filter((b) => b.status !== "rejected");
-  if (active.some((b) => b.status === "approved")) return "confirmed";
+  if (active.some((b) => b.status === "approved")) return "approved";
   return active.length ? "requested" : "open";
 }
 
-const STATUS_TEXT = { open: "Open", requested: "Requested", confirmed: "Confirmed" };
+export const STATUS_TEXT = { open: "Open", requested: "Requested", approved: "Already approved" };
 
 export default function FridayCalendar({ fridays, selected, onSelect, today }) {
   // Group Fridays by month, keeping schedule order.
@@ -22,14 +22,15 @@ export default function FridayCalendar({ fridays, selected, onSelect, today }) {
     <div className="year-cal">
       {months.map(({ key, fridays: list }) => {
         const d = new Date(`${key}-15T12:00:00`);
-        const month = d.toLocaleDateString(undefined, { month: "long" });
-        const isCurrent = selected?.startsWith(key);
+        const month = d.toLocaleDateString(undefined, { month: "short" });
+        const longMonth = d.toLocaleDateString(undefined, { month: "long" });
         return (
-          <section key={key} className={`month-tile ${isCurrent ? "current" : ""}`} aria-label={`${month} ${d.getFullYear()}`}>
-            <header className="month-head">
+          <div key={key} className={`month-row ${selected?.startsWith(key) ? "current" : ""}`}
+               role="group" aria-label={`${longMonth} ${d.getFullYear()}`}>
+            <div className="month-label">
               <span className="month-name">{month}</span>
               <span className="month-year">{d.getFullYear()}</span>
-            </header>
+            </div>
             <div className="month-days">
               {list.map((f) => {
                 const status = thalStatus(f.bookings);
@@ -39,7 +40,8 @@ export default function FridayCalendar({ fridays, selected, onSelect, today }) {
                   <button key={f.date} type="button"
                           className={`day-btn ${status} ${selected === f.date ? "selected" : ""} ${past ? "past" : ""}`}
                           aria-pressed={selected === f.date}
-                          title={`Fri ${month} ${day}: ${STATUS_TEXT[status]}`}
+                          aria-label={`Friday ${longMonth} ${day}: ${STATUS_TEXT[status]}`}
+                          title={STATUS_TEXT[status]}
                           onClick={() => onSelect(f.date)}>
                     <span className="day-num">{day}</span>
                     <span className="day-dot" aria-hidden="true" />
@@ -47,7 +49,7 @@ export default function FridayCalendar({ fridays, selected, onSelect, today }) {
                 );
               })}
             </div>
-          </section>
+          </div>
         );
       })}
     </div>
@@ -59,7 +61,7 @@ export function CalendarLegend() {
     <div className="cal-legend">
       <span><i className="dot open" /> Open</span>
       <span><i className="dot requested" /> Requested</span>
-      <span><i className="dot confirmed" /> Confirmed</span>
+      <span><i className="dot approved" /> Already approved</span>
     </div>
   );
 }

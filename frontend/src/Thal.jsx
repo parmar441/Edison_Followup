@@ -1,16 +1,17 @@
-import { useState } from "react";
-import { cancelThal, decideThal, requestThal, updateFriday } from "./api.js";
+import { useEffect, useState } from "react";
+import { cancelThal, decideThal, getMyProfile, requestThal, updateFriday } from "./api.js";
 import { useDialog } from "./Dialog.jsx";
 import ErrorBox from "./ErrorBox.jsx";
-import FridayCalendar, { CalendarLegend } from "./FridayCalendar.jsx";
+import FridayCalendar, { CalendarLegend, thalStatus } from "./FridayCalendar.jsx";
 import { prettyDate } from "./format.js";
 import { CheckIcon, EditIcon, TrashIcon, UndoIcon, XIcon } from "./icons.jsx";
 import Modal from "./Modal.jsx";
+import BookingsList from "./BookingsList.jsx";
 import { PageLoading } from "./Sabha.jsx";
-import { atLeast } from "./roles.js";
+import { atLeast, isKitchen } from "./roles.js";
 import { today, useFridays } from "./useFridays.js";
 
-const STATUS_LABEL = { pending: "Waiting for approval", approved: "Approved", rejected: "Not approved" };
+const STATUS_LABEL = { pending: "Waiting for approval", approved: "Already approved", rejected: "Not approved" };
 
 export default function Thal({ user }) {
   const { fridays, error, setError, run } = useFridays();
@@ -19,24 +20,29 @@ export default function Thal({ user }) {
   const [person, setPerson] = useState(null); // booking form: { name, phone, email }
   const [menuEdit, setMenuEdit] = useState(null); // menu text while editing
   const [notice, setNotice] = useState("");
-  const isAdmin = atLeast(user, "admin");
-  const isSuper = atLeast(user, "superadmin");
+  const [profile, setProfile] = useState(null); // my own name / phone / email, to fill in the form
+
+  const loadProfile = () => getMyProfile().then(setProfile).catch(() => {});
+  useEffect(() => { loadProfile(); }, []);
+  const mine = () => ({ name: profile?.name || user.name, phone: profile?.phone || "", email: profile?.email || "" });
+  const canApprove = atLeast(user, "kitchen_sevak"); // Kitchen Sevaks and admins
+  const canEditMenu = isKitchen(user); // only Kitchen Sevaks
 
   function openDay(day) {
-    // Members book for themselves by default; admins usually book for someone else.
-    const self = !isAdmin && /^\d{10}$/.test(user.username);
+    // The form starts with my own details; "Clear" empties it to book for someone else.
     setError("");
     setNotice("");
     setMenuEdit(null);
-    setPerson({ name: self ? user.name : "", phone: self ? user.username : "", email: "" });
+    setPerson(mine());
     setOpen(day);
   }
 
   async function handleBook(e) {
     e.preventDefault();
     if (await run(() => requestThal(open, person))) {
-      setNotice(`Thal requested for ${person.name}. An admin will confirm it.`);
-      setPerson({ name: "", phone: "", email: "" });
+      setNotice(`Thal requested for ${person.name}. It will be confirmed soon.`);
+      setPerson(mine());
+      loadProfile(); // picks up details saved with this booking
     }
   }
 
@@ -56,23 +62,26 @@ export default function Thal({ user }) {
   const t = today();
   const selected = fridays.find((f) => f.date === open);
   const past = selected && selected.date < t;
+  const locked = selected && thalStatus(selected.bookings) === "approved";
   const field = (key) => ({ value: person[key], onChange: (e) => setPerson({ ...person, [key]: e.target.value }) });
 
   return (
     <section>
       <div className="page-head">
         <div>
-          <h1>Thal</h1>
+          <h1>Edison Thal</h1>
           <p className="subtitle">Book a Thal for Sabha Events.</p>
         </div>
       </div>
       {!selected && <ErrorBox message={error} />}
+      {canApprove && <BookingsList fridays={fridays} today={t} onOpen={openDay} />}
+      {canApprove && <h3 className="section-label">All Fridays</h3>}
       <CalendarLegend />
-      <p className="muted cal-hint">Tap a Friday to see who's booked and to book a Thal.</p>
+      <p className="muted cal-hint">Pick any Friday to book a Thal. You can book as many Fridays as you like.</p>
       <FridayCalendar fridays={fridays} selected={open} onSelect={openDay} today={t} />
 
       {selected && (
-        <Modal title={prettyDate(selected.date)} subtitle={past ? "This Friday has passed" : "Thal for this Friday"}
+        <Modal title={prettyDate(selected.date)} subtitle={past ? "This Friday has passed" : locked ? "Already approved" : "Thal for this Friday"}
                onClose={() => setOpen(null)}>
           <ErrorBox message={error} />
           {notice && <div className="notice">{notice}</div>}
@@ -85,30 +94,30 @@ export default function Thal({ user }) {
                     title={`${STATUS_LABEL[b.status]}${b.booked_by ? ` · added by ${b.booked_by}` : ""}`}>
                 {b.status === "approved" && <CheckIcon size={14} />}
                 {b.name}
-                {isAdmin && b.status !== "approved" && (
+                {canApprove && b.status !== "approved" && (
                   <button className="chip-btn" title="Approve" aria-label={`Approve ${b.name}`}
                           onClick={() => run(() => decideThal(open, b.id, "approved"))}><CheckIcon size={14} /></button>
                 )}
-                {isAdmin && b.status === "pending" && (
+                {canApprove && b.status === "pending" && (
                   <button className="chip-btn" title="Don't approve" aria-label={`Don't approve ${b.name}`}
                           onClick={() => run(() => decideThal(open, b.id, "rejected"))}><XIcon size={14} /></button>
                 )}
-                {isAdmin && b.status === "approved" && (
+                {canApprove && b.status === "approved" && (
                   <button className="chip-btn" title="Undo approval" aria-label={`Undo approval for ${b.name}`}
                           onClick={() => run(() => decideThal(open, b.id, "pending"))}><UndoIcon size={14} /></button>
                 )}
-                {(isAdmin || (b.mine && b.status !== "approved")) && (
+                {(canApprove || (b.mine && b.status !== "approved")) && (
                   <button className="chip-btn" title="Remove" aria-label={`Remove ${b.name}`}
                           onClick={() => handleRemove(b)}><TrashIcon size={14} /></button>
                 )}
               </span>
             ))}
           </div>
-          {isAdmin && selected.bookings.length > 0 && (
+          {canApprove && selected.bookings.length > 0 && (
             <p className="muted small-note">Use ✓ to approve, ✕ to not approve, ↺ to undo.</p>
           )}
 
-          {(selected.menu || isSuper) && <h3 className="sheet-label">Menu</h3>}
+          {(selected.menu || canEditMenu) && <h3 className="sheet-label">Menu</h3>}
           {menuEdit !== null ? (
             <form onSubmit={handleMenu}>
               <textarea rows={2} maxLength={500} value={menuEdit} autoFocus placeholder="e.g. Dal, rice, shaak, rotli (optional)"
@@ -121,7 +130,7 @@ export default function Thal({ user }) {
           ) : (
             <>
               {selected.menu && <p className="menu-line">{selected.menu}</p>}
-              {isSuper && (
+              {canEditMenu && (
                 <button className="ghost small" onClick={() => setMenuEdit(selected.menu)}>
                   <EditIcon size={16} /> {selected.menu ? "Edit menu" : "Add menu"}
                 </button>
@@ -129,9 +138,21 @@ export default function Thal({ user }) {
             </>
           )}
 
-          {(!past || isAdmin) && (
+          {locked && (
+            <div className="locked">This Friday is already approved, so no more Thals can be added.</div>
+          )}
+          {!locked && (!past || canApprove) && (
             <>
-              <h3 className="sheet-label">Book a Thal</h3>
+              <div className="sheet-label-row">
+                <h3 className="sheet-label">Book a Thal</h3>
+                {(person.name || person.phone || person.email) ? (
+                  <button type="button" className="link small-link" onClick={() => setPerson({ name: "", phone: "", email: "" })}>
+                    Clear (book for someone else)
+                  </button>
+                ) : (
+                  <button type="button" className="link small-link" onClick={() => setPerson(mine())}>Use my details</button>
+                )}
+              </div>
               <form onSubmit={handleBook}>
                 <label htmlFor="t-name">Full name</label>
                 <input id="t-name" {...field("name")} autoComplete="name" required />

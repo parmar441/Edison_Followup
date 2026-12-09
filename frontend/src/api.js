@@ -58,3 +58,4 @@ export const cancelThal = (day, id) => del(`/api/fridays/${day}/thal/${id}`);
 // Public (no login): Thal booking form
 export const listPublicFridays = () => request("/api/public/fridays");
 export const bookThalPublic = (booking) => post("/api/public/thal", booking);
+export const getMyProfile = () => request("/api/me/profile");

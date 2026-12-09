@@ -5,13 +5,13 @@ import Events from "./Events.jsx";
 import EventDetail from "./EventDetail.jsx";
 import Members from "./Members.jsx";
 import Users from "./Users.jsx";
-import Account from "./Account.jsx";
+import UserMenu from "./UserMenu.jsx";
 import Thal from "./Thal.jsx";
 import Sabha from "./Sabha.jsx";
 import BookThal from "./BookThal.jsx";
 import Brand from "./Brand.jsx";
-import { ROLE_LABEL, atLeast } from "./roles.js";
-import { BookIcon, CalendarIcon, LogoutIcon, PeopleIcon, ShieldIcon, ThalIcon, UserIcon } from "./icons.jsx";
+import { atLeast, isKitchen } from "./roles.js";
+import { BookIcon, CalendarIcon, PeopleIcon, ShieldIcon, ThalIcon } from "./icons.jsx";
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -49,28 +49,28 @@ export default function App() {
   }
 
   const isAdmin = atLeast(user, "admin");
-  const tabs = [
+  // Kitchen Sevaks only work with Thal.
+  const tabs = isKitchen(user) ? [["thal", "Thal", ThalIcon]] : [
     ["sabha", "Sabha", BookIcon],
     ["thal", "Thal", ThalIcon],
     ["events", "Events", CalendarIcon],
     ...(isAdmin ? [["members", "Members", PeopleIcon], ["users", "Users", ShieldIcon]] : []),
-    ["account", "Account", UserIcon],
   ];
-  const go = (page) => { setView({ page }); window.scrollTo(0, 0); };
-  const isActive = (page) => view.page === page || (page === "events" && view.page === "event");
+  const allowed = tabs.map(([page]) => page).concat(isKitchen(user) ? [] : ["event"]);
+  const page = allowed.includes(view.page) ? view.page : tabs[0][0];
+  const go = (next) => { setView({ page: next }); window.scrollTo(0, 0); };
+  const isActive = (tab) => page === tab || (tab === "events" && page === "event");
 
   let content;
-  if (view.page === "event") {
+  if (page === "event") {
     content = <EventDetail id={view.id} isAdmin={isAdmin} onBack={() => go("events")} />;
-  } else if (view.page === "members" && isAdmin) {
+  } else if (page === "members") {
     content = <Members isAdmin={isAdmin} />;
-  } else if (view.page === "users" && isAdmin) {
+  } else if (page === "users") {
     content = <Users me={user} />;
-  } else if (view.page === "account") {
-    content = <Account user={user} onLogout={handleLogout} />;
-  } else if (view.page === "events") {
+  } else if (page === "events") {
     content = <Events isAdmin={isAdmin} onOpen={(id) => setView({ page: "event", id })} />;
-  } else if (view.page === "thal") {
+  } else if (page === "thal") {
     content = <Thal user={user} />;
   } else {
     content = <Sabha user={user} />;
@@ -82,33 +82,24 @@ export default function App() {
         <div className="topbar-inner">
           <Brand small />
           <nav className="top-nav">
-            {tabs.map(([page, label, Icon]) => (
-              <button key={page} className={`tab ${isActive(page) ? "active" : ""}`} onClick={() => go(page)}>
+            {tabs.length > 1 && tabs.map(([tab, label, Icon]) => (
+              <button key={tab} className={`tab ${isActive(tab) ? "active" : ""}`} onClick={() => go(tab)}>
                 <Icon size={18} /> {label}
               </button>
             ))}
           </nav>
-          <div className="who">
-            <span className="avatar" aria-hidden="true">{user.name.charAt(0)}</span>
-            <span className="who-text">
-              <span className="who-name">{user.name}</span>
-              <span className="who-role">{ROLE_LABEL[user.role]}</span>
-            </span>
-            <button className="icon-btn" title="Log out" aria-label="Log out" onClick={handleLogout}>
-              <LogoutIcon size={18} />
-            </button>
-          </div>
+          <UserMenu user={user} onLogout={handleLogout} />
         </div>
       </header>
       <main className="page">{content}</main>
-      <nav className="bottom-nav" aria-label="Main">
-        {tabs.map(([page, label, Icon]) => (
-          <button key={page} className={isActive(page) ? "active" : ""} onClick={() => go(page)}>
+      {tabs.length > 1 && <nav className="bottom-nav" aria-label="Main">
+        {tabs.map(([tab, label, Icon]) => (
+          <button key={tab} className={isActive(tab) ? "active" : ""} onClick={() => go(tab)}>
             <Icon size={22} />
             <span>{label}</span>
           </button>
         ))}
-      </nav>
+      </nav>}
     </div>
   );
 }

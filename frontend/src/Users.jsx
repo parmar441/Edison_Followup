@@ -72,8 +72,8 @@ export default function Users({ me }) {
               <label>Role</label>
               <select {...field("role")}>
                 <option value="member">Member</option>
+                <option value="kitchen_sevak">Kitchen Sevak</option>
                 <option value="admin">Admin</option>
-                <option value="superadmin">Super admin</option>
               </select>
             </div>
           </div>
@@ -100,8 +100,8 @@ export default function Users({ me }) {
                     `${u.name} is now ${ROLE_LABEL[e.target.value]}.`)}
                 >
                   <option value="member">Member</option>
-                <option value="admin">Admin</option>
-                  <option value="superadmin">Super admin</option>
+                <option value="kitchen_sevak">Kitchen Sevak</option>
+                  <option value="admin">Admin</option>
                 </select>
                 <button className="small secondary" onClick={() => handleResetPassword(u)}>Reset password</button>
                 {u.username !== me.username && (

@@ -17,10 +17,10 @@ from werkzeug.security import check_password_hash, generate_password_hash
 FRONTEND_DIST = os.path.join(os.path.dirname(__file__), "frontend", "dist")
 
 MEMBER = "member"
-ADMIN = "admin"
-SUPERADMIN = "superadmin"
-ROLES = (MEMBER, ADMIN, SUPERADMIN)  # lowest to highest
-ROLE_LEVEL = {r: i for i, r in enumerate(ROLES)}
+KITCHEN = "kitchen_sevak"  # sees only Thal; approves Thal requests; the only role that edits the menu
+ADMIN = "admin"            # can do everything except edit the menu
+ROLES = (MEMBER, KITCHEN, ADMIN)  # lowest to highest
+ROLE_LEVEL = {MEMBER: 0, KITCHEN: 1, ADMIN: 2, "superadmin": 2}  # "superadmin" is a retired role
 MIN_PASSWORD_LENGTH = 8
 
 # Initial accounts created by `flask --app app seed-users`.
@@ -29,8 +29,8 @@ SEED_USERS = [
     ("Suhas Patel", ADMIN),
     ("Maulin Patel", ADMIN),
     ("Karan Patel", ADMIN),
-    ("Mayur Pathak", SUPERADMIN),
-    ("Kishan Patel", SUPERADMIN),
+    ("Kishan Patel", ADMIN),
+    ("Mayur Pathak", KITCHEN),
 ]
 
 app = Flask(__name__, static_folder=None)
@@ -159,7 +159,8 @@ def login_required(role=MEMBER):
             if not user:
                 return jsonify(error="Not logged in."), 401
             if not has_role(user, role):
-                return jsonify(error="Only admins can do this."), 403
+                who = "admins and Kitchen Sevaks" if role == KITCHEN else "admins"
+                return jsonify(error=f"Only {who} can do this."), 403
             request.user = user
             return view(*args, **kwargs)
         return wrapped
@@ -227,6 +228,33 @@ def api_logout():
 @login_required()
 def api_me():
     return jsonify(public_user(request.user))
+
+
+def my_member_record(user):
+    """Find the logged-in user's own member record: by their phone (members log in with it,
+    staff have it saved after their first booking), else by an exact, unique name match."""
+    members = get_db().members
+    phone = user["username"] if user["username"].isdigit() else user.get("phone", "")
+    if phone:
+        member = members.find_one({"phone": phone})
+        if member:
+            return member
+    name = user.get("name", "").strip()
+    if name:
+        matches = list(members.find({"name": re.compile(f"^{re.escape(name)}$", re.IGNORECASE)}).limit(2))
+        if len(matches) == 1:
+            return matches[0]
+    return None
+
+
+@app.get("/api/me/profile")
+@login_required()
+def api_my_profile():
+    """The user's own name, phone and email, used to fill in the Thal booking form."""
+    user = request.user
+    member = my_member_record(user) or {}
+    phone = member.get("phone") or (user["username"] if user["username"].isdigit() else user.get("phone", ""))
+    return jsonify(name=member.get("name") or user.get("name", ""), phone=phone, email=member.get("email", ""))
 
 
 @app.post("/api/me/password")
@@ -454,16 +482,16 @@ def display_name(b, raw):
 
 
 def public_friday(day, doc, user):
-    is_admin = has_role(user, ADMIN)
+    is_approver = has_role(user, KITCHEN)
     raw = (doc or {}).get("bookings", [])
     bookings = []
     for b in raw:
         mine = user["username"] in (b["username"], b.get("requested_by"))
         # Rejected requests are only shown to admins and to the person who asked.
-        if b["status"] == "rejected" and not (is_admin or mine):
+        if b["status"] == "rejected" and not (is_approver or mine):
             continue
         bookings.append({"id": b["id"], "name": display_name(b, raw), "status": b["status"], "mine": mine,
-                         "booked_by": b.get("booked_by", b["username"]) if is_admin else None})
+                         "booked_by": b.get("booked_by", b["username"]) if is_approver else None})
     doc = doc or {}
     return {"date": day, "topic": doc.get("topic", ""), "topic_description": doc.get("topic_description", ""),
             "menu": doc.get("menu", ""), "bookings": bookings}
@@ -481,18 +509,20 @@ def friday_response(day):
 
 
 @app.patch("/api/fridays/<day>")
-@login_required(ADMIN)
+@login_required(KITCHEN)
 def update_friday(day):
     friday_or_404(day)
     data = body()
     changes = {}
+    if ("topic" in data or "topic_description" in data) and not has_role(request.user, ADMIN):
+        abort(403, "Only admins can change the Sabha topic.")
     if "topic" in data:
         changes["topic"] = text(data, "topic")
     if "topic_description" in data:
         changes["topic_description"] = text(data, "topic_description", max_len=500)
     if "menu" in data:
-        if not has_role(request.user, SUPERADMIN):
-            abort(403, "Only super admins can change the menu.")
+        if request.user.get("role") != KITCHEN:
+            abort(403, "Only Kitchen Sevaks can change the menu.")
         changes["menu"] = text(data, "menu", max_len=500)
     if not changes:
         abort(400, "Nothing to update.")
@@ -505,14 +535,19 @@ def update_friday(day):
 def request_thal(day):
     friday_or_404(day)
     user = request.user
-    if day < date.today().isoformat() and not has_role(user, ADMIN):
+    if day < date.today().isoformat() and not has_role(user, KITCHEN):
         abort(400, "This Friday has already passed.")
-    add_thal_booking(day, body(), booked_by=user.get("name", user["username"]), requested_by=user["username"])
+    data = body()
+    member, _ = add_thal_booking(day, data, booked_by=user.get("name", user["username"]), requested_by=user["username"])
+    # Staff logins have no phone; remember it the first time they book for themselves.
+    if (not user["username"].isdigit() and not user.get("phone")
+            and member["name"].strip().lower() == user.get("name", "").strip().lower()):
+        get_users().update_one({"_id": user["_id"]}, {"$set": {"phone": member["phone"]}})
     return friday_response(day), 201
 
 
 @app.put("/api/fridays/<day>/thal/<booking_id>")
-@login_required(ADMIN)
+@login_required(KITCHEN)
 def decide_thal(day, booking_id):
     friday_or_404(day)
     status = body().get("status")
@@ -532,7 +567,7 @@ def decide_thal(day, booking_id):
 def cancel_thal(day, booking_id):
     friday_or_404(day)
     match = {"id": booking_id}
-    if not has_role(request.user, ADMIN):
+    if not has_role(request.user, KITCHEN):
         # Members can only cancel requests that are theirs or that they made.
         match["$or"] = [{"username": request.user["username"]}, {"requested_by": request.user["username"]}]
     result = get_db().fridays.update_one({"date": day}, {"$pull": {"bookings": match}})
@@ -589,11 +624,18 @@ def public_book_thal():
     return jsonify(result), 201
 
 
+def is_locked(doc):
+    """A Friday is locked once any Thal for it has been approved."""
+    return any(b["status"] == "approved" for b in (doc or {}).get("bookings", []))
+
+
 def add_thal_booking(day, data, booked_by, requested_by=None):
     """Register the person in the members list (or reuse them by phone) and add a pending Thal request."""
     name = text(data, "name", required=True)
     phone = clean_phone(data.get("phone"), required=True)
     email = clean_email(data.get("email"), required=True)
+    if is_locked(get_db().fridays.find_one({"date": day})):
+        abort(409, "This Friday is already approved, so no more Thals can be added.")
 
     members = get_db().members
     member = members.find_one({"phone": phone})
@@ -618,12 +660,12 @@ def add_thal_booking(day, data, booked_by, requested_by=None):
     return member, ensure_member_login(member)
 
 
-# ---------- users (super admins only) ----------
+# ---------- users (admins only) ----------
 
 def role_from(data):
     role = data.get("role", MEMBER)
     if role not in ROLES:
-        abort(400, "Role must be member, admin or superadmin.")
+        abort(400, "Role must be member, kitchen_sevak or admin.")
     return role
 
 
@@ -657,7 +699,7 @@ def update_user(username):
     if "name" in data:
         changes["name"] = text(data, "name", required=True)
     if "role" in data:
-        if username == request.user["username"] and data["role"] == MEMBER:
+        if username == request.user["username"] and data["role"] != ADMIN:
             abort(400, "You can't remove your own admin access.")
         changes["role"] = role_from(data)
     if data.get("password"):
