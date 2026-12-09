@@ -54,3 +54,7 @@ export const updateFriday = (day, changes) => patch(`/api/fridays/${day}`, chang
 export const requestThal = (day, name) => post(`/api/fridays/${day}/thal`, name ? { name } : {});
 export const decideThal = (day, id, status) => put(`/api/fridays/${day}/thal/${id}`, { status });
 export const cancelThal = (day, id) => del(`/api/fridays/${day}/thal/${id}`);
+
+// Public (no login): Thal booking form
+export const listPublicFridays = () => request("/api/public/fridays");
+export const bookThalPublic = (booking) => post("/api/public/thal", booking);

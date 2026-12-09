@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createMember, deleteMember, listMembers, updateMember } from "./api.js";
 import ErrorBox from "./ErrorBox.jsx";
+import { formatPhone } from "./format.js";
 
 const empty = { name: "", email: "", phone: "", notes: "" };
 
@@ -79,7 +80,7 @@ export default function Members({ isAdmin }) {
               <li key={m.id} className="list-item">
                 <div>
                   <strong>{m.name}</strong>
-                  <div className="muted">{[m.email, m.phone].filter(Boolean).join(" · ")}</div>
+                  <div className="muted">{[m.email, formatPhone(m.phone)].filter(Boolean).join(" · ")}</div>
                   {m.notes && <div className="muted">{m.notes}</div>}
                 </div>
                 {isAdmin && (

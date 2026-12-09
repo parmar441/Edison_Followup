@@ -7,12 +7,20 @@ import Members from "./Members.jsx";
 import Users from "./Users.jsx";
 import Account from "./Account.jsx";
 import Schedule from "./Schedule.jsx";
+import BookThal from "./BookThal.jsx";
 import { ROLE_LABEL, atLeast } from "./roles.js";
 
 export default function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState({ page: "fridays" });
+  const [publicPath, setPublicPath] = useState(window.location.pathname);
+
+  useEffect(() => {
+    const onPop = () => setPublicPath(window.location.pathname);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   useEffect(() => {
     getMe()
@@ -28,7 +36,12 @@ export default function App() {
   }
 
   if (loading) return <main className="card narrow">Loading…</main>;
-  if (!user) return <LoginForm onLogin={setUser} />;
+  if (!user) {
+    // Public page: /book (no login needed). Everything else shows the login form.
+    const goTo = (path) => { window.history.pushState(null, "", path); setPublicPath(path); };
+    if (publicPath === "/book") return <BookThal onLogin={() => goTo("/")} />;
+    return <LoginForm onLogin={setUser} onBook={() => goTo("/book")} />;
+  }
 
   const isAdmin = atLeast(user, "admin");
   const tabs = [

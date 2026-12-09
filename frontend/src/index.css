@@ -103,3 +103,19 @@ button.book { margin-top: .4rem; }
 .chip.rejected { color: #6b7280; background: #f3f4f6; text-decoration: line-through; }
 .chip-btn { padding: 0 .25rem; font-size: .8rem; line-height: 1.2; color: inherit; background: none; border-radius: 4px; }
 .chip-btn:hover:not(:disabled) { background: rgba(0, 0, 0, .08); }
+
+/* Public Thal booking */
+.card.narrow.wide { max-width: 460px; }
+.card.narrow { margin-top: 2rem; margin-bottom: 2rem; }
+.friday-picker { display: flex; flex-direction: column; gap: .35rem; max-height: 260px; overflow-y: auto;
+                 margin-bottom: 1rem; padding: .25rem; border: 1px solid #d1d5db; border-radius: 8px; }
+.card.narrow .friday-picker button.friday {
+  display: flex; justify-content: space-between; align-items: center; width: 100%;
+  padding: .55rem .75rem; color: #111827; font-weight: 500; background: #fff; border: 1px solid transparent; }
+.card.narrow .friday-picker button.friday:hover { background: #f3f4f6; }
+.card.narrow .friday-picker button.friday.selected { background: #eff6ff; border-color: #2563eb; }
+.chip.open { color: #1e40af; background: #dbeafe; border-color: #93c5fd; }
+.divider { display: flex; align-items: center; gap: .75rem; margin: 1.25rem 0; color: #9ca3af; font-size: .85rem; }
+.divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid #e5e7eb; }
+.card.narrow button.link.center { display: block; width: auto; margin: 1rem auto 0; }
+.card.narrow button.secondary { margin-top: .5rem; }

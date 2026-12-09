@@ -18,4 +18,6 @@ For frontend development, run `npm run dev` in `frontend/` (http://localhost:517
 - **Admin**: everything a member can, plus create/edit events, take attendance, manage members and users, edit Sabha topics, approve Thal requests.
 - **Super admin**: everything an admin can, plus add/change the Thal menu.
 
+Anyone can request a Thal without logging in at `/book`; they are added to the members list and an admin approves the request.
+
 Accounts are managed by admins on the **Users** page. Ask a project maintainer for login details.

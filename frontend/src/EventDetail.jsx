@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { deleteEvent, getEvent, setAttendance, updateEvent } from "./api.js";
 import ErrorBox from "./ErrorBox.jsx";
+import { formatPhone } from "./format.js";
 
 export default function EventDetail({ id, isAdmin, onBack }) {
   const [data, setData] = useState(null);
@@ -123,7 +124,7 @@ export default function EventDetail({ id, isAdmin, onBack }) {
               <li key={m.id} className={`list-item clickable ${m.present ? "present" : ""}`} onClick={() => toggle(m)}>
                 <div>
                   <strong>{m.name}</strong>
-                  <div className="muted">{[m.email, m.phone].filter(Boolean).join(" · ")}</div>
+                  <div className="muted">{[m.email, formatPhone(m.phone)].filter(Boolean).join(" · ")}</div>
                 </div>
                 <input type="checkbox" checked={m.present} readOnly aria-label={`${m.name} present`} />
               </li>

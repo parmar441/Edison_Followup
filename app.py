@@ -1,5 +1,7 @@
 import os
 import re
+import time
+from collections import defaultdict, deque
 from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 
@@ -66,6 +68,8 @@ def ensure_indexes():
     db.users.create_index("username", unique=True)
     db.events.create_index([("date", DESCENDING)])
     db.members.create_index([("name", ASCENDING)])
+    # One member per phone number (members without a phone are allowed).
+    db.members.create_index("phone", unique=True, partialFilterExpression={"phone": {"$gt": ""}})
     db.fridays.create_index("date", unique=True)
 
 
@@ -185,19 +189,15 @@ def db_error(exc):
 
 # ---------- health ----------
 
-@app.route("/db")
-def db_check():
-    """Ping MongoDB and report whether the connection works."""
+@app.get("/api/health")
+def health():
+    """Report whether the app can reach the database. Reveals nothing else."""
     try:
-        client = get_client()
-        client.admin.command("ping")
-        return jsonify(status="ok", message="Connected to MongoDB",
-                       databases=client.list_database_names())
-    except (PyMongoError, RuntimeError) as exc:
-        # Report the error type and a short message only; never echo the URI.
-        app.logger.exception("MongoDB check failed")
-        return jsonify(status="error", error=type(exc).__name__,
-                       message=str(exc).split(",")[0][:200]), 503
+        get_client().admin.command("ping")
+        return jsonify(status="ok")
+    except (PyMongoError, RuntimeError):
+        app.logger.exception("Health check failed")
+        return jsonify(status="error"), 503
 
 
 # ---------- auth ----------
@@ -314,11 +314,44 @@ def set_attendance(event_id, member_id):
 
 # ---------- members (everyone can view; super admins manage) ----------
 
+EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+
+
+def clean_phone(value, required=False):
+    """Return a 10-digit US phone number, or abort if it isn't one."""
+    digits = re.sub(r"\D", "", str(value or ""))
+    if len(digits) == 11 and digits.startswith("1"):
+        digits = digits[1:]
+    if not digits and not required:
+        return ""
+    if len(digits) != 10:
+        abort(400, "Phone number must have 10 digits.")
+    return digits
+
+
+def clean_email(value, required=False):
+    email = str(value or "").strip().lower()[:200]
+    if not email and not required:
+        return ""
+    if not EMAIL_RE.fullmatch(email):
+        abort(400, "Please enter a valid email address.")
+    return email
+
+
 def member_from(data):
     member = {f: text(data, f, max_len=1000 if f == "notes" else 200) for f in MEMBER_FIELDS}
     if not member["name"]:
         abort(400, "Name is required.")
+    member["phone"] = clean_phone(member["phone"])
+    member["email"] = clean_email(member["email"])
     return member
+
+
+def save_member(write):
+    try:
+        return write()
+    except DuplicateKeyError:
+        abort(409, "A member with that phone number already exists.")
 
 
 @app.get("/api/members")
@@ -331,15 +364,16 @@ def list_members():
 @login_required(ADMIN)
 def create_member():
     member = member_from(body())
-    member["_id"] = get_db().members.insert_one(member).inserted_id
+    member["_id"] = save_member(lambda: get_db().members.insert_one(member)).inserted_id
     return jsonify(public_member(member)), 201
 
 
 @app.patch("/api/members/<member_id>")
 @login_required(ADMIN)
 def update_member(member_id):
-    result = get_db().members.find_one_and_update({"_id": to_oid(member_id)}, {"$set": member_from(body())},
-                                                   return_document=True)
+    changes = member_from(body())
+    result = save_member(lambda: get_db().members.find_one_and_update(
+        {"_id": to_oid(member_id)}, {"$set": changes}, return_document=True))
     return jsonify(public_member(result or abort(404, "Member not found.")))
 
 
@@ -475,6 +509,73 @@ def cancel_thal(day, booking_id):
     if not result.modified_count:
         abort(404, "Booking not found.")
     return friday_response(day)
+
+
+# ---------- public Thal booking (no login) ----------
+
+_booking_log = defaultdict(deque)
+PUBLIC_BOOKINGS_PER_HOUR = 10
+
+
+def too_many_bookings():
+    """Simple per-IP limit so the public form can't be spammed."""
+    ip = (request.headers.get("X-Forwarded-For") or request.remote_addr or "").split(",")[0].strip()
+    log, cutoff = _booking_log[ip], time.time() - 3600
+    while log and log[0] < cutoff:
+        log.popleft()
+    if len(log) >= PUBLIC_BOOKINGS_PER_HOUR:
+        return True
+    log.append(time.time())
+    return False
+
+
+@app.get("/api/public/fridays")
+def public_fridays():
+    """Upcoming Fridays with a status only: no names, topics or menus."""
+    today = date.today().isoformat()
+    docs = {d["date"]: d for d in get_db().fridays.find({"date": {"$gte": today}}, {"date": 1, "bookings.status": 1})}
+    result = []
+    for day in schedule_dates():
+        if day < today:
+            continue
+        statuses = {b["status"] for b in docs.get(day, {}).get("bookings", [])}
+        status = "confirmed" if "approved" in statuses else "requested" if "pending" in statuses else "open"
+        result.append({"date": day, "status": status})
+    return jsonify(result)
+
+
+@app.post("/api/public/thal")
+def public_book_thal():
+    data = body()
+    day = friday_or_404(str(data.get("date", "")))
+    if day < date.today().isoformat():
+        abort(400, "This Friday has already passed.")
+    name = text(data, "name", required=True)
+    phone = clean_phone(data.get("phone"), required=True)
+    email = clean_email(data.get("email"), required=True)
+    if too_many_bookings():
+        abort(429, "Too many requests. Please try again later.")
+
+    # Add the person to the members list, or reuse their record if the phone is known.
+    members = get_db().members
+    member = members.find_one({"phone": phone})
+    if not member:
+        member = {"name": name, "phone": phone, "email": email, "notes": "Added from the Thal booking form"}
+        try:
+            members.insert_one(member)
+        except DuplicateKeyError:  # someone with this phone was added at the same moment
+            member = members.find_one({"phone": phone})
+    elif not member.get("email"):
+        members.update_one({"_id": member["_id"]}, {"$set": {"email": email}})
+
+    existing = get_db().fridays.find_one({"date": day}) or {}
+    if any(b["username"] == phone and b["status"] != "rejected" for b in existing.get("bookings", [])):
+        abort(409, "You have already requested Thal for this Friday.")
+    # The phone number is used as the username so it matches the member's future login.
+    booking = {"id": str(ObjectId()), "username": phone, "name": member["name"], "status": "pending",
+               "booked_by": "Online form", "requested_at": now()}
+    get_db().fridays.update_one({"date": day}, {"$push": {"bookings": booking}}, upsert=True)
+    return jsonify(ok=True, date=day, name=member["name"]), 201
 
 
 # ---------- users (super admins only) ----------

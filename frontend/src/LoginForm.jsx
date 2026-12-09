@@ -2,7 +2,7 @@ import { useState } from "react";
 import { login } from "./api.js";
 import ErrorBox from "./ErrorBox.jsx";
 
-export default function LoginForm({ onLogin }) {
+export default function LoginForm({ onLogin, onBook }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -35,6 +35,8 @@ export default function LoginForm({ onLogin }) {
                autoComplete="current-password" required />
         <button type="submit" disabled={submitting}>{submitting ? "Logging in…" : "Log in"}</button>
       </form>
+      <div className="divider">or</div>
+      <button className="secondary full" onClick={onBook}>Book a Thal (no login needed)</button>
     </main>
   );
 }
