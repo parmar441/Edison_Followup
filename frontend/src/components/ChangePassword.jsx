@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { changePassword } from "./api.js";
 import ErrorBox from "./ErrorBox.jsx";
+import { changePassword } from "../lib/api.js";
 
 // Change-password form, shown in a pop-up from the name menu.
 export default function ChangePassword({ onDone }) {

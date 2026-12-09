@@ -2,8 +2,8 @@
 # deploy.sh — commit & push to GitHub, then trigger (and watch) a Render deploy.
 #
 # Usage:
-#   ./deploy.sh                    # commit message defaults to a timestamp
-#   ./deploy.sh "my commit msg"
+#   ./scripts/deploy.sh                    # commit message defaults to a timestamp
+#   ./scripts/deploy.sh "my commit msg"
 #
 # Render config is read from the environment or from .render.env (git-ignored):
 #   RENDER_DEPLOY_HOOK_URL   Service > Settings > Deploy Hook   (simplest), OR

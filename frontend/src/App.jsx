@@ -1,17 +1,17 @@
 import { useEffect, useState } from "react";
-import { getMe, logout } from "./api.js";
-import LoginForm from "./LoginForm.jsx";
-import Events from "./Events.jsx";
-import EventDetail from "./EventDetail.jsx";
-import Members from "./Members.jsx";
-import Users from "./Users.jsx";
-import UserMenu from "./UserMenu.jsx";
-import Thal from "./Thal.jsx";
-import Sabha from "./Sabha.jsx";
-import BookThal from "./BookThal.jsx";
-import Brand from "./Brand.jsx";
-import { atLeast, isKitchen } from "./roles.js";
-import { BookIcon, CalendarIcon, PeopleIcon, ShieldIcon, ThalIcon } from "./icons.jsx";
+import BookThal from "./pages/BookThal.jsx";
+import EventDetail from "./pages/EventDetail.jsx";
+import Events from "./pages/Events.jsx";
+import LoginForm from "./pages/LoginForm.jsx";
+import Members from "./pages/Members.jsx";
+import Sabha from "./pages/Sabha.jsx";
+import Thal from "./pages/Thal.jsx";
+import Users from "./pages/Users.jsx";
+import Brand from "./components/Brand.jsx";
+import UserMenu from "./components/UserMenu.jsx";
+import { BookIcon, CalendarIcon, PeopleIcon, ShieldIcon, ThalIcon } from "./components/icons.jsx";
+import { getMe, logout } from "./lib/api.js";
+import { atLeast, isKitchen } from "./lib/roles.js";
 
 export default function App() {
   const [user, setUser] = useState(null);

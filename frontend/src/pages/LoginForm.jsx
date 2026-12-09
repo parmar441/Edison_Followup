@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { login } from "./api.js";
-import Brand from "./Brand.jsx";
-import ErrorBox from "./ErrorBox.jsx";
-import { ThalIcon } from "./icons.jsx";
+import Brand from "../components/Brand.jsx";
+import ErrorBox from "../components/ErrorBox.jsx";
+import { ThalIcon } from "../components/icons.jsx";
+import { login } from "../lib/api.js";
 
 export default function LoginForm({ onLogin, onBook }) {
   const [username, setUsername] = useState("");

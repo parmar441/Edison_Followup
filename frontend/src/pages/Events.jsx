@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { createEvent, listEvents } from "./api.js";
-import ErrorBox from "./ErrorBox.jsx";
-import DateBlock from "./DateBlock.jsx";
-import { PinIcon, PlusIcon } from "./icons.jsx";
+import DateBlock from "../components/DateBlock.jsx";
+import ErrorBox from "../components/ErrorBox.jsx";
+import { PinIcon, PlusIcon } from "../components/icons.jsx";
+import { createEvent, listEvents } from "../lib/api.js";
 
 const today = () => new Date().toISOString().slice(0, 10);
 const empty = () => ({ name: "", date: today(), location: "", description: "" });

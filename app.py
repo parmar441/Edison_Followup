@@ -20,7 +20,7 @@ MEMBER = "member"
 KITCHEN = "kitchen_sevak"  # sees only Thal; approves Thal requests; the only role that edits the menu
 ADMIN = "admin"            # can do everything except edit the menu
 ROLES = (MEMBER, KITCHEN, ADMIN)  # lowest to highest
-ROLE_LEVEL = {MEMBER: 0, KITCHEN: 1, ADMIN: 2, "superadmin": 2}  # "superadmin" is a retired role
+ROLE_LEVEL = {MEMBER: 0, KITCHEN: 1, ADMIN: 2}
 MIN_PASSWORD_LENGTH = 8
 
 # Initial accounts created by `flask --app app seed-users`.
@@ -268,7 +268,7 @@ def api_change_password():
     return jsonify(ok=True)
 
 
-# ---------- events (admins and super admins) ----------
+# ---------- events and attendance (everyone views; admins manage) ----------
 
 @app.get("/api/events")
 @login_required()
@@ -340,7 +340,7 @@ def set_attendance(event_id, member_id):
     return jsonify(ok=True)
 
 
-# ---------- members (everyone can view; super admins manage) ----------
+# ---------- members (admins only) ----------
 
 EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
@@ -452,7 +452,7 @@ def delete_member(member_id):
     return jsonify(ok=True)
 
 
-# ---------- Fridays: Sabha topic, Thal menu and Thal bookings ----------
+# ---------- Fridays: Sabha topic or event, Thal bookings, menu and notes ----------
 
 SCHEDULE_START = date(2026, 12, 11)  # first Friday
 SCHEDULE_END = date(2027, 12, 31)
@@ -510,15 +510,51 @@ def public_friday(day, doc, user):
     return result
 
 
+def friday_response(day):
+    return jsonify(public_friday(day, get_db().fridays.find_one({"date": day}), request.user))
+
+
+def is_locked(doc):
+    """A Friday is locked (not available) once any Thal for it has been approved."""
+    return thal_status(doc) == "approved"
+
+
+def add_thal_booking(day, data, booked_by, requested_by=None):
+    """Register the person in the members list (or reuse them by phone) and add a pending Thal request."""
+    name = text(data, "name", required=True)
+    phone = clean_phone(data.get("phone"), required=True)
+    email = clean_email(data.get("email"), required=True)
+    if is_locked(get_db().fridays.find_one({"date": day})):
+        abort(409, "This Friday is not available. A Thal is already approved for it.")
+
+    members = get_db().members
+    member = members.find_one({"phone": phone})
+    if not member:
+        member = {"name": name, "phone": phone, "email": email, "notes": ""}
+        try:
+            members.insert_one(member)
+        except DuplicateKeyError:  # someone with this phone was added at the same moment
+            member = members.find_one({"phone": phone})
+    elif not member.get("email"):
+        members.update_one({"_id": member["_id"]}, {"$set": {"email": email}})
+
+    existing = get_db().fridays.find_one({"date": day}) or {}
+    if any(b["username"] == phone and b["status"] != "rejected" for b in existing.get("bookings", [])):
+        abort(409, f"{member['name']} has already requested Thal for this Friday.")
+    # The phone number is used as the username so it matches the member's future login.
+    booking = {"id": str(ObjectId()), "username": phone, "name": member["name"], "status": "pending",
+               "booked_by": booked_by, "requested_at": now()}
+    if requested_by:
+        booking["requested_by"] = requested_by
+    get_db().fridays.update_one({"date": day}, {"$push": {"bookings": booking}}, upsert=True)
+    return member, ensure_member_login(member)
+
+
 @app.get("/api/fridays")
 @login_required()
 def list_fridays():
     docs = {d["date"]: d for d in get_db().fridays.find()}
     return jsonify([public_friday(day, docs.get(day), request.user) for day in schedule_dates()])
-
-
-def friday_response(day):
-    return jsonify(public_friday(day, get_db().fridays.find_one({"date": day}), request.user))
 
 
 @app.patch("/api/fridays/<day>")
@@ -637,42 +673,6 @@ def public_book_thal():
     return jsonify(result), 201
 
 
-def is_locked(doc):
-    """A Friday is locked (not available) once any Thal for it has been approved."""
-    return thal_status(doc) == "approved"
-
-
-def add_thal_booking(day, data, booked_by, requested_by=None):
-    """Register the person in the members list (or reuse them by phone) and add a pending Thal request."""
-    name = text(data, "name", required=True)
-    phone = clean_phone(data.get("phone"), required=True)
-    email = clean_email(data.get("email"), required=True)
-    if is_locked(get_db().fridays.find_one({"date": day})):
-        abort(409, "This Friday is not available. A Thal is already approved for it.")
-
-    members = get_db().members
-    member = members.find_one({"phone": phone})
-    if not member:
-        member = {"name": name, "phone": phone, "email": email, "notes": ""}
-        try:
-            members.insert_one(member)
-        except DuplicateKeyError:  # someone with this phone was added at the same moment
-            member = members.find_one({"phone": phone})
-    elif not member.get("email"):
-        members.update_one({"_id": member["_id"]}, {"$set": {"email": email}})
-
-    existing = get_db().fridays.find_one({"date": day}) or {}
-    if any(b["username"] == phone and b["status"] != "rejected" for b in existing.get("bookings", [])):
-        abort(409, f"{member['name']} has already requested Thal for this Friday.")
-    # The phone number is used as the username so it matches the member's future login.
-    booking = {"id": str(ObjectId()), "username": phone, "name": member["name"], "status": "pending",
-               "booked_by": booked_by, "requested_at": now()}
-    if requested_by:
-        booking["requested_by"] = requested_by
-    get_db().fridays.update_one({"date": day}, {"$push": {"bookings": booking}}, upsert=True)
-    return member, ensure_member_login(member)
-
-
 # ---------- users (admins only) ----------
 
 def role_from(data):
@@ -759,7 +759,7 @@ def create_user(username, name, role, password):
               help='Starting password; "{first}" is replaced with the first name.')
 @click.option("--reset-passwords", is_flag=True, help="Also reset existing users' passwords.")
 def seed_users(password_template, reset_passwords):
-    """Create the initial admins and super admins. New accounts get the starting
+    """Create the initial admin and Kitchen Sevak accounts. New accounts get the starting
     password; existing accounts keep theirs unless --reset-passwords is given."""
     ensure_indexes()
     for name, role in SEED_USERS:

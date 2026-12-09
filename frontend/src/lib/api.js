@@ -22,6 +22,7 @@ const del = send("DELETE");
 
 // Auth
 export const getMe = () => request("/api/me");
+export const getMyProfile = () => request("/api/me/profile");
 export const login = (username, password) => post("/api/login", { username, password });
 export const logout = () => post("/api/logout");
 export const changePassword = (current_password, new_password) =>
@@ -42,7 +43,7 @@ export const createMember = (member) => post("/api/members", member);
 export const updateMember = (id, member) => patch(`/api/members/${id}`, member);
 export const deleteMember = (id) => del(`/api/members/${id}`);
 
-// Users (super admins)
+// Users (admins)
 export const listUsers = () => request("/api/users");
 export const createUser = (user) => post("/api/users", user);
 export const updateUser = (username, changes) => patch(`/api/users/${username}`, changes);
@@ -58,4 +59,3 @@ export const cancelThal = (day, id) => del(`/api/fridays/${day}/thal/${id}`);
 // Public (no login): Thal booking form
 export const listPublicFridays = () => request("/api/public/fridays");
 export const bookThalPublic = (booking) => post("/api/public/thal", booking);
-export const getMyProfile = () => request("/api/me/profile");

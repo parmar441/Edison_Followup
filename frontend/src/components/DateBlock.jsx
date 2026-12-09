@@ -1,4 +1,4 @@
-import { dateParts } from "./format.js";
+import { dateParts } from "../lib/format.js";
 
 // Calendar-style date tile: "DEC / 11 / Fri"
 export default function DateBlock({ day, highlight }) {

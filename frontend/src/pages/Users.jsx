@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { createUser, deleteUser, listUsers, updateUser } from "./api.js";
-import ErrorBox from "./ErrorBox.jsx";
-import { useDialog } from "./Dialog.jsx";
-import { PlusIcon } from "./icons.jsx";
-import { ROLE_LABEL } from "./roles.js";
+import { useDialog } from "../components/Dialog.jsx";
+import ErrorBox from "../components/ErrorBox.jsx";
+import { PlusIcon } from "../components/icons.jsx";
+import { createUser, deleteUser, listUsers, updateUser } from "../lib/api.js";
+import { ROLE_LABEL } from "../lib/roles.js";
 
 export default function Users({ me }) {
   const [users, setUsers] = useState(null);

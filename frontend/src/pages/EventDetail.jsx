@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { deleteEvent, getEvent, setAttendance, updateEvent } from "./api.js";
-import ErrorBox from "./ErrorBox.jsx";
-import { useDialog } from "./Dialog.jsx";
-import { formatPhone } from "./format.js";
+import { useDialog } from "../components/Dialog.jsx";
+import ErrorBox from "../components/ErrorBox.jsx";
+import { deleteEvent, getEvent, setAttendance, updateEvent } from "../lib/api.js";
+import { formatPhone } from "../lib/format.js";
 
 export default function EventDetail({ id, isAdmin, onBack }) {
   const [data, setData] = useState(null);

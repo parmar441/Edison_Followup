@@ -1,13 +1,14 @@
 import { useState } from "react";
-import { updateFriday } from "./api.js";
-import DateBlock from "./DateBlock.jsx";
-import ErrorBox from "./ErrorBox.jsx";
-import { thalStatus } from "./FridayCalendar.jsx";
-import PastToggle from "./PastToggle.jsx";
-import { prettyDate } from "./format.js";
-import { EditIcon } from "./icons.jsx";
-import { atLeast } from "./roles.js";
-import { today, useFridays } from "./useFridays.js";
+import DateBlock from "../components/DateBlock.jsx";
+import ErrorBox from "../components/ErrorBox.jsx";
+import { thalStatus } from "../components/FridayCalendar.jsx";
+import PageLoading from "../components/PageLoading.jsx";
+import PastToggle from "../components/PastToggle.jsx";
+import { EditIcon } from "../components/icons.jsx";
+import { updateFriday } from "../lib/api.js";
+import { prettyDate } from "../lib/format.js";
+import { atLeast } from "../lib/roles.js";
+import { today, useFridays } from "../lib/useFridays.js";
 
 export default function Sabha({ user, onBookThal }) {
   const { fridays, error, run } = useFridays();
@@ -135,16 +136,6 @@ export default function Sabha({ user, onBookThal }) {
           </article>
         ))}
       </div>
-    </section>
-  );
-}
-
-export function PageLoading({ title, error }) {
-  return (
-    <section>
-      <div className="page-head"><h1>{title}</h1></div>
-      <ErrorBox message={error} />
-      {!error && <div className="skeleton-list">{[0, 1, 2].map((i) => <div key={i} className="skeleton" />)}</div>}
     </section>
   );
 }

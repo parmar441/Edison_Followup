@@ -1,16 +1,16 @@
 import { useEffect, useState } from "react";
-import { cancelThal, decideThal, getMyProfile, requestThal, updateFriday } from "./api.js";
-import { useDialog } from "./Dialog.jsx";
-import ErrorBox from "./ErrorBox.jsx";
-import FridayCalendar, { CalendarLegend, EventsNeedingThal, thalStatus } from "./FridayCalendar.jsx";
-import { prettyDate } from "./format.js";
-import { CheckIcon, TrashIcon, UndoIcon, XIcon } from "./icons.jsx";
-import Modal from "./Modal.jsx";
-import PastToggle from "./PastToggle.jsx";
-import { PageLoading } from "./Sabha.jsx";
-import ThalSheet from "./ThalSheet.jsx";
-import { atLeast, isKitchen } from "./roles.js";
-import { today, useFridays } from "./useFridays.js";
+import { useDialog } from "../components/Dialog.jsx";
+import ErrorBox from "../components/ErrorBox.jsx";
+import FridayCalendar, { CalendarLegend, EventsNeedingThal, thalStatus } from "../components/FridayCalendar.jsx";
+import Modal from "../components/Modal.jsx";
+import PageLoading from "../components/PageLoading.jsx";
+import PastToggle from "../components/PastToggle.jsx";
+import ThalSheet from "../components/ThalSheet.jsx";
+import { CheckIcon, TrashIcon, UndoIcon, XIcon } from "../components/icons.jsx";
+import { cancelThal, decideThal, getMyProfile, requestThal, updateFriday } from "../lib/api.js";
+import { prettyDate } from "../lib/format.js";
+import { atLeast, isKitchen } from "../lib/roles.js";
+import { today, useFridays } from "../lib/useFridays.js";
 
 const STATUS_LABEL = { pending: "Waiting for approval", approved: "Approved", rejected: "Not approved" };
 const EMPTY = { name: "", phone: "", email: "" };

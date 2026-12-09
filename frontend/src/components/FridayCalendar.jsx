@@ -85,5 +85,5 @@ export function EventsNeedingThal({ fridays, today, onBook }) {
   );
 }
 
-export const shortDate = (day) =>
+const shortDate = (day) =>
   new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });

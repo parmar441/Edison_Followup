@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { createMember, deleteMember, listMembers, updateMember } from "./api.js";
-import ErrorBox from "./ErrorBox.jsx";
-import { useDialog } from "./Dialog.jsx";
-import { PlusIcon, SearchIcon } from "./icons.jsx";
-import { formatPhone } from "./format.js";
+import { useDialog } from "../components/Dialog.jsx";
+import ErrorBox from "../components/ErrorBox.jsx";
+import { PlusIcon, SearchIcon } from "../components/icons.jsx";
+import { createMember, deleteMember, listMembers, updateMember } from "../lib/api.js";
+import { formatPhone } from "../lib/format.js";
 
 const empty = { name: "", email: "", phone: "", notes: "" };
 

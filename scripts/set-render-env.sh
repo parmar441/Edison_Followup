@@ -2,8 +2,8 @@
 # set-render-env.sh — upload environment variables from local .env files to a Render service.
 #
 # Usage:
-#   ./set-render-env.sh                          # uses atlas-credentials.env
-#   ./set-render-env.sh atlas-credentials.env other.env
+#   ./scripts/set-render-env.sh                          # uses atlas-credentials.env
+#   ./scripts/set-render-env.sh atlas-credentials.env other.env
 #
 # Needs RENDER_API_KEY (Render > Account Settings > API Keys), in the environment or in .render.env.
 # RENDER_SERVICE_ID is optional: if unset, the service is looked up by RENDER_SERVICE_NAME (default edison-followup).

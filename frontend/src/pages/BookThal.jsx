@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { bookThalPublic, listPublicFridays } from "./api.js";
-import Brand from "./Brand.jsx";
-import ErrorBox from "./ErrorBox.jsx";
-import FridayCalendar, { CalendarLegend, EventsNeedingThal, thalStatus } from "./FridayCalendar.jsx";
-import { formatPhone, prettyDate } from "./format.js";
-import Modal from "./Modal.jsx";
+import Brand from "../components/Brand.jsx";
+import ErrorBox from "../components/ErrorBox.jsx";
+import FridayCalendar, { CalendarLegend, EventsNeedingThal, thalStatus } from "../components/FridayCalendar.jsx";
+import Modal from "../components/Modal.jsx";
+import { bookThalPublic, listPublicFridays } from "../lib/api.js";
+import { formatPhone, prettyDate } from "../lib/format.js";
 
 export default function BookThal({ onLogin }) {
   const [fridays, setFridays] = useState(null);

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import ChangePassword from "./ChangePassword.jsx";
-import { formatPhone } from "./format.js";
-import { LogoutIcon, UserIcon } from "./icons.jsx";
 import Modal from "./Modal.jsx";
-import { ROLE_LABEL } from "./roles.js";
+import { LogoutIcon, UserIcon } from "./icons.jsx";
+import { formatPhone } from "../lib/format.js";
+import { ROLE_LABEL } from "../lib/roles.js";
 
 // The name in the top bar: opens a small menu with "Change password" and "Log out".
 export default function UserMenu({ user, onLogout }) {
