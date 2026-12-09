@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { STATUS_TEXT, thalStatus } from "./FridayCalendar.jsx";
-import { CheckIcon } from "./icons.jsx";
+import NameChip from "./NameChip.jsx";
 
 // Spreadsheet view for admins and Kitchen Sevaks: Date | Requested / booked | Menu | Notes.
 // Menu and notes are typed straight into the cells and saved when you leave the cell or press Enter.
+// On phones each row becomes a card (see .thal-sheet in index.css).
 export default function ThalSheet({ fridays, today, canEditMenu, onOpen, onSave }) {
   let lastMonth = null;
   return (
@@ -12,7 +13,7 @@ export default function ThalSheet({ fridays, today, canEditMenu, onOpen, onSave 
         <thead>
           <tr>
             <th className="col-date">Date</th>
-            <th className="col-names">Requested / booked</th>
+            <th className="col-names">Requested / booked <span className="th-hint">(tap a name for email)</span></th>
             <th className="col-menu">Menu</th>
             <th className="col-notes">Notes</th>
           </tr>
@@ -42,28 +43,29 @@ export default function ThalSheet({ fridays, today, canEditMenu, onOpen, onSave 
                   </button>
                   {f.event && <span className="event-tag" title={f.event_description || ""}>★ {f.event}</span>}
                 </td>
-                <td className="col-names">
-                  <button type="button" className="names-cell" onClick={() => onOpen(f.date)}>
-                    {active.length === 0 ? <span className="muted">No one yet · Add</span> : (
+                <td className="col-names" data-label="Requested / booked">
+                  <div className="names-cell">
+                    {active.length === 0 ? <span className="muted">No one yet</span> : (
                       <span className="chips">
-                        {active.map((b) => (
-                          <span key={b.id} className={`chip ${b.status}`}>
-                            {b.status === "approved" && <CheckIcon size={13} />}{b.name}
-                          </span>
-                        ))}
+                        {active.map((b) => <NameChip key={b.id} booking={b} />)}
                       </span>
                     )}
-                    {waiting > 0 && <span className="count-pill waiting">{waiting} waiting</span>}
-                  </button>
+                    <span className="names-actions">
+                      {waiting > 0 && <span className="count-pill waiting">{waiting} waiting</span>}
+                      <button type="button" className="ghost small" onClick={() => onOpen(f.date)}>
+                        {active.length ? "Manage" : "Add"}
+                      </button>
+                    </span>
+                  </div>
                 </td>
-                <td className="col-menu">
+                <td className="col-menu" data-label="Menu">
                   {canEditMenu && status === "approved" ? (
                     <CellInput value={f.menu} label={`Menu for ${f.date}`} placeholder="Add menu…"
                                onSave={(menu) => onSave(f.date, { menu })} />
                   ) : f.menu ? <span className="cell-text">{f.menu}</span>
                     : <span className="muted cell-text">{status === "approved" ? "—" : "After approval"}</span>}
                 </td>
-                <td className="col-notes">
+                <td className="col-notes" data-label="Notes">
                   <CellInput value={f.notes} label={`Notes for ${f.date}`} placeholder="Add note…"
                              onSave={(notes) => onSave(f.date, { notes })} />
                 </td>

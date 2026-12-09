@@ -9,6 +9,8 @@ import click
 from bson import ObjectId
 from bson.errors import InvalidId
 from flask import Flask, abort, jsonify, request, send_from_directory, session
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token as google_id_token
 from pymongo import ASCENDING, DESCENDING, MongoClient
 from pymongo.errors import DuplicateKeyError, PyMongoError
 from werkzeug.exceptions import HTTPException
@@ -22,6 +24,10 @@ ADMIN = "admin"            # can do everything except edit the menu
 ROLES = (MEMBER, KITCHEN, ADMIN)  # lowest to highest
 ROLE_LEVEL = {MEMBER: 0, KITCHEN: 1, ADMIN: 2}
 MIN_PASSWORD_LENGTH = 8
+
+# Members sign in with Google once this is set (OAuth client ID from Google Cloud Console).
+# Admins and Kitchen Sevaks always use their username and password.
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 
 # Initial accounts created by `flask --app app seed-users`.
 SEED_USERS = [
@@ -118,9 +124,14 @@ def normalize_username(value):
     return value
 
 
+def uses_google(user):
+    """Members sign in with Google when it is set up; staff always use a password."""
+    return bool(GOOGLE_CLIENT_ID) and user.get("role", MEMBER) == MEMBER
+
+
 def public_user(u):
     return {"username": u["username"], "name": u.get("name", u["username"]),
-            "role": u.get("role", MEMBER)}
+            "role": u.get("role", MEMBER), "google": uses_google(u)}
 
 
 def public_event(e):
@@ -203,19 +214,67 @@ def health():
 
 # ---------- auth ----------
 
+def start_session(user):
+    session.clear()
+    session["username"] = user["username"]
+    return jsonify(public_user(user))
+
+
+@app.get("/api/config")
+def api_config():
+    """Public settings the login page needs."""
+    return jsonify(google_client_id=GOOGLE_CLIENT_ID)
+
+
 @app.post("/api/login")
 def api_login():
+    """Username and password: admins and Kitchen Sevaks (and members until Google sign-in is set up)."""
     data = body()
     username = normalize_username(data.get("username"))
     password = str(data.get("password", ""))
     if not username or not password:
         return jsonify(error="Username and password are required."), 400
     user = get_users().find_one({"username": username})
-    if not user or not check_password_hash(user["password_hash"], password):
+    if not user or not check_password_hash(user.get("password_hash", ""), password):
         return jsonify(error="Invalid username or password."), 401
-    session.clear()
-    session["username"] = username
-    return jsonify(public_user(user))
+    if uses_google(user):
+        return jsonify(error="Members sign in with Google. Use the \"Sign in with Google\" button."), 403
+    return start_session(user)
+
+
+def verified_google_email(credential):
+    """Check a Google ID token from the sign-in button and return its verified email."""
+    try:
+        info = google_id_token.verify_oauth2_token(credential, google_requests.Request(), GOOGLE_CLIENT_ID)
+    except ValueError:
+        abort(401, "Google sign-in failed. Please try again.")
+    if not info.get("email") or not info.get("email_verified"):
+        abort(401, "Your Google account email is not verified.")
+    return info["email"].strip().lower()
+
+
+@app.post("/api/login/google")
+def api_login_google():
+    """Members sign in with the Google account that matches the email on their member record."""
+    if not GOOGLE_CLIENT_ID:
+        abort(404, "Google sign-in is not set up.")
+    credential = str(body().get("credential", ""))
+    if not credential:
+        abort(400, "Missing Google sign-in details.")
+    email = verified_google_email(credential)
+    # If a family shares one email, the earliest member record is used.
+    member = get_db().members.find_one({"email": email}, sort=[("_id", ASCENDING)])
+    if not member:
+        abort(403, f"{email} is not registered. Sign in with the Google account for the email you gave "
+                   "when booking a Thal, or ask an admin to add it.")
+    username = member.get("phone") or email
+    users = get_users()
+    users.update_one({"username": username},
+                     {"$setOnInsert": {"username": username, "name": member["name"], "role": MEMBER}}, upsert=True)
+    user = users.find_one({"username": username})
+    if user.get("role", MEMBER) != MEMBER:
+        abort(403, "This is a staff account. Please log in with your username and password.")
+    return start_session(user)
 
 
 @app.post("/api/logout")
@@ -260,8 +319,10 @@ def api_my_profile():
 @app.post("/api/me/password")
 @login_required()
 def api_change_password():
+    if uses_google(request.user):
+        abort(400, "You sign in with Google, so there is no password to change.")
     data = body()
-    if not check_password_hash(request.user["password_hash"], str(data.get("current_password", ""))):
+    if not check_password_hash(request.user.get("password_hash", ""), str(data.get("current_password", ""))):
         return jsonify(error="Current password is incorrect."), 400
     new_hash = check_new_password(str(data.get("new_password", "")))
     get_users().update_one({"_id": request.user["_id"]}, {"$set": {"password_hash": new_hash}})
@@ -489,9 +550,16 @@ def thal_status(doc):
     return "requested" if active else "open"
 
 
-def public_friday(day, doc, user):
-    """Admins and Kitchen Sevaks see every booking and the notes. Members only see the
-    status color, plus the bookings they made themselves."""
+def booker_emails(docs):
+    """Email for every booked phone number, for the staff view."""
+    phones = {b["username"] for d in docs if d for b in d.get("bookings", [])}
+    found = get_db().members.find({"phone": {"$in": list(phones)}}, {"phone": 1, "email": 1})
+    return {m["phone"]: m.get("email", "") for m in found}
+
+
+def public_friday(day, doc, user, emails=None):
+    """Admins and Kitchen Sevaks see every booking (with the booker's email) and the notes.
+    Members only see the status color, plus the bookings they made themselves."""
     is_approver = has_role(user, KITCHEN)
     doc = doc or {}
     raw = doc.get("bookings", [])
@@ -501,7 +569,8 @@ def public_friday(day, doc, user):
         if not (is_approver or mine):
             continue
         bookings.append({"id": b["id"], "name": display_name(b, raw), "status": b["status"], "mine": mine,
-                         "booked_by": b.get("booked_by", b["username"]) if is_approver else None})
+                         "booked_by": b.get("booked_by", b["username"]) if is_approver else None,
+                         "email": (emails or {}).get(b["username"], "") if is_approver else None})
     result = {"date": day, "topic": doc.get("topic", ""), "topic_description": doc.get("topic_description", ""),
               "event": doc.get("event", ""), "event_description": doc.get("event_description", ""),
               "menu": doc.get("menu", ""), "thal_status": thal_status(doc), "bookings": bookings}
@@ -511,7 +580,9 @@ def public_friday(day, doc, user):
 
 
 def friday_response(day):
-    return jsonify(public_friday(day, get_db().fridays.find_one({"date": day}), request.user))
+    doc = get_db().fridays.find_one({"date": day})
+    emails = booker_emails([doc]) if has_role(request.user, KITCHEN) else {}
+    return jsonify(public_friday(day, doc, request.user, emails))
 
 
 def is_locked(doc):
@@ -554,7 +625,8 @@ def add_thal_booking(day, data, booked_by, requested_by=None):
 @login_required()
 def list_fridays():
     docs = {d["date"]: d for d in get_db().fridays.find()}
-    return jsonify([public_friday(day, docs.get(day), request.user) for day in schedule_dates()])
+    emails = booker_emails(docs.values()) if has_role(request.user, KITCHEN) else {}
+    return jsonify([public_friday(day, docs.get(day), request.user, emails) for day in schedule_dates()])
 
 
 @app.patch("/api/fridays/<day>")
@@ -668,7 +740,9 @@ def public_book_thal():
         abort(429, "Too many requests. Please try again later.")
     member, new_password = add_thal_booking(day, data, booked_by="Online form")
     result = {"ok": True, "date": day, "name": member["name"]}
-    if new_password:  # only shown once, to the person who just signed up
+    if GOOGLE_CLIENT_ID:
+        result["login"] = {"google": True, "email": member.get("email", "")}
+    elif new_password:  # only shown once, to the person who just signed up
         result["login"] = {"username": member["phone"], "password": new_password}
     return jsonify(result), 201
 

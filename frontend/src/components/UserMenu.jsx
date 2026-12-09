@@ -5,7 +5,7 @@ import { LogoutIcon, UserIcon } from "./icons.jsx";
 import { formatPhone } from "../lib/format.js";
 import { ROLE_LABEL } from "../lib/roles.js";
 
-// The name in the top bar: opens a small menu with "Change password" and "Log out".
+// The name in the top bar: opens a small menu with "Change password" (not for Google sign-ins) and "Log out".
 export default function UserMenu({ user, onLogout }) {
   const [open, setOpen] = useState(false);
   const [changing, setChanging] = useState(false);
@@ -36,9 +36,11 @@ export default function UserMenu({ user, onLogout }) {
             <strong>{user.name}</strong>
             <span className="muted">{/^\d{10}$/.test(user.username) ? formatPhone(user.username) : user.username} · {ROLE_LABEL[user.role]}</span>
           </div>
-          <button role="menuitem" onClick={() => { setOpen(false); setChanging(true); }}>
-            <UserIcon size={18} /> Change password
-          </button>
+          {!user.google && (
+            <button role="menuitem" onClick={() => { setOpen(false); setChanging(true); }}>
+              <UserIcon size={18} /> Change password
+            </button>
+          )}
           <button role="menuitem" className="danger-text" onClick={onLogout}>
             <LogoutIcon size={18} /> Log out
           </button>

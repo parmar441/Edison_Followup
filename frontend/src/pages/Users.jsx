@@ -100,10 +100,12 @@ export default function Users({ me }) {
                     `${u.name} is now ${ROLE_LABEL[e.target.value]}.`)}
                 >
                   <option value="member">Member</option>
-                <option value="kitchen_sevak">Kitchen Sevak</option>
+                  <option value="kitchen_sevak">Kitchen Sevak</option>
                   <option value="admin">Admin</option>
                 </select>
-                <button className="small secondary" onClick={() => handleResetPassword(u)}>Reset password</button>
+                {u.google ? <span className="badge">Signs in with Google</span> : (
+                  <button className="small secondary" onClick={() => handleResetPassword(u)}>Reset password</button>
+                )}
                 {u.username !== me.username && (
                   <button className="small danger" onClick={() => handleDelete(u)}>Delete</button>
                 )}

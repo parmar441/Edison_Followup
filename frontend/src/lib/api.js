@@ -23,7 +23,9 @@ const del = send("DELETE");
 // Auth
 export const getMe = () => request("/api/me");
 export const getMyProfile = () => request("/api/me/profile");
+export const getConfig = () => request("/api/config");
 export const login = (username, password) => post("/api/login", { username, password });
+export const loginWithGoogle = (credential) => post("/api/login/google", { credential });
 export const logout = () => post("/api/logout");
 export const changePassword = (current_password, new_password) =>
   post("/api/me/password", { current_password, new_password });

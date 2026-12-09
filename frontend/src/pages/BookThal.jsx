@@ -51,7 +51,12 @@ export default function BookThal({ onLogin }) {
           <h1>Thank you, {done.name}!</h1>
           <p>Your Thal request for <strong>{prettyDate(done.date)}</strong> has been received.</p>
           <p className="muted">An admin will review and confirm it.</p>
-          {done.login && (
+          {done.login?.google ? (
+            <div className="login-box">
+              <strong>You can now log in</strong> to see Sabha topics and Thal. Use <em>Sign in with Google</em>
+              {done.login.email ? <> with <strong>{done.login.email}</strong></> : null}.
+            </div>
+          ) : done.login && (
             <div className="login-box">
               <strong>You can now log in</strong> to see Sabha topics and Thal:
               <dl>

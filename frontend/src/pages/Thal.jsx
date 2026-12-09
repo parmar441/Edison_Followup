@@ -3,6 +3,7 @@ import { useDialog } from "../components/Dialog.jsx";
 import ErrorBox from "../components/ErrorBox.jsx";
 import FridayCalendar, { CalendarLegend, EventsNeedingThal, thalStatus } from "../components/FridayCalendar.jsx";
 import Modal from "../components/Modal.jsx";
+import NameChip from "../components/NameChip.jsx";
 import PageLoading from "../components/PageLoading.jsx";
 import PastToggle from "../components/PastToggle.jsx";
 import ThalSheet from "../components/ThalSheet.jsx";
@@ -86,7 +87,7 @@ export default function Thal({ user, openDate }) {
       {canApprove ? (
         <>
           <p className="muted cal-hint">
-            Click a date or the names to approve or add a Thal.
+            Tap a date or Manage to approve or add a Thal. Tap a name to see the email.
             {canEditMenu ? " Type the menu and notes straight into the sheet." : " Type notes straight into the sheet."}
           </p>
           <ThalSheet fridays={showPast ? fridays : upcoming} today={t} canEditMenu={canEditMenu}
@@ -118,10 +119,7 @@ export default function Thal({ user, openDate }) {
               <div className="chips">
                 {selected.bookings.length === 0 && <span className="muted">No one has booked yet.</span>}
                 {selected.bookings.map((b) => (
-                  <span key={b.id} className={`chip ${b.status}`}
-                        title={`${STATUS_LABEL[b.status]}${b.booked_by ? ` · added by ${b.booked_by}` : ""}`}>
-                    {b.status === "approved" && <CheckIcon size={14} />}
-                    {b.name}
+                  <NameChip key={b.id} booking={b}>
                     {b.status !== "approved" && (
                       <button className="chip-btn" title="Approve" aria-label={`Approve ${b.name}`}
                               onClick={() => run(() => decideThal(open, b.id, "approved"))}><CheckIcon size={14} /></button>
@@ -136,11 +134,11 @@ export default function Thal({ user, openDate }) {
                     )}
                     <button className="chip-btn" title="Remove" aria-label={`Remove ${b.name}`}
                             onClick={() => handleRemove(b)}><TrashIcon size={14} /></button>
-                  </span>
+                  </NameChip>
                 ))}
               </div>
               {selected.bookings.length > 0 && (
-                <p className="muted small-note">Use ✓ to approve, ✕ to not approve, ↺ to undo.</p>
+                <p className="muted small-note">Tap a name to see the email. Use ✓ to approve, ✕ to not approve, ↺ to undo.</p>
               )}
             </>
           ) : (
