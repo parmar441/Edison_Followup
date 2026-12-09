@@ -2,20 +2,18 @@ import { useEffect, useState } from "react";
 import { bookThalPublic, listPublicFridays } from "./api.js";
 import Brand from "./Brand.jsx";
 import ErrorBox from "./ErrorBox.jsx";
+import FridayCalendar, { CalendarLegend } from "./FridayCalendar.jsx";
 import { formatPhone, prettyDate } from "./format.js";
+import Modal from "./Modal.jsx";
 
 const STATUS_LABEL = { pending: "Requested", approved: "Confirmed" };
 
-function summary(bookings) {
-  if (bookings.length === 0) return { label: "Open", className: "open" };
-  const n = bookings.length;
-  return { label: `${n} booked`, className: bookings.some((b) => b.status === "approved") ? "approved" : "pending" };
-}
-
 export default function BookThal({ onLogin }) {
   const [fridays, setFridays] = useState(null);
-  const [form, setForm] = useState({ date: "", name: "", phone: "", email: "" });
+  const [open, setOpen] = useState(null); // date whose pop-up is showing
+  const [person, setPerson] = useState({ name: "", phone: "", email: "" });
   const [error, setError] = useState("");
+  const [formError, setFormError] = useState("");
   const [done, setDone] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -25,23 +23,23 @@ export default function BookThal({ onLogin }) {
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (!form.date) return setError("Please pick a Friday.");
-    setError("");
+    setFormError("");
     setSubmitting(true);
     try {
-      const result = await bookThalPublic(form);
-      setDone(result);
+      const result = await bookThalPublic({ date: open, ...person });
       setFridays((list) => list.map((f) => (f.date === result.date
         ? { ...f, bookings: [...f.bookings, { name: result.name, status: "pending" }] } : f)));
+      setOpen(null);
+      setDone(result);
     } catch (err) {
-      setError(err.message);
+      setFormError(err.message);
     } finally {
       setSubmitting(false);
     }
   }
 
-  const selected = fridays?.find((f) => f.date === form.date);
-  const field = (key) => ({ value: form[key], onChange: (e) => setForm({ ...form, [key]: e.target.value }) });
+  const selected = fridays?.find((f) => f.date === open);
+  const field = (key) => ({ value: person[key], onChange: (e) => setPerson({ ...person, [key]: e.target.value }) });
 
   if (done) {
     return (
@@ -62,7 +60,7 @@ export default function BookThal({ onLogin }) {
               <span className="muted">Please change your password under <em>Account</em> after logging in.</span>
             </div>
           )}
-          <button className="block" onClick={() => { setDone(null); setForm({ ...form, date: "" }); }}>Book another Friday</button>
+          <button className="block" onClick={() => setDone(null)}>Book another Friday</button>
           <button className="link center" onClick={onLogin}>Log in</button>
         </main>
       </div>
@@ -71,53 +69,47 @@ export default function BookThal({ onLogin }) {
 
   return (
     <div className="auth-page">
-    <Brand />
-    <main className="auth-card wide">
-      <h1>Book a Thal</h1>
-      <p className="subtitle">Pick a Friday and tell us who you are. More than one family can bring Thal on the same Friday. An admin will confirm your request.</p>
-      <ErrorBox message={error} />
-      <form onSubmit={handleSubmit}>
-        <label>Friday</label>
-        {fridays === null ? <p>Loading…</p> : (
-          <div className="friday-picker" role="radiogroup">
-            {fridays.map((f) => {
-              const s = summary(f.bookings);
-              return (
-                <button type="button" key={f.date} role="radio" aria-checked={form.date === f.date}
-                        className={`friday ${form.date === f.date ? "selected" : ""}`}
-                        onClick={() => setForm({ ...form, date: f.date })}>
-                  <span className="friday-main">
-                    <span>{prettyDate(f.date)}</span>
-                    <span className={`chip ${s.className}`}>{s.label}</span>
-                  </span>
-                  {f.bookings.length > 0 && (
-                    <span className="friday-names">{f.bookings.map((b) => b.name).join(", ")}</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+      <Brand />
+      <main className="auth-card wide">
+        <h1>Book a Thal</h1>
+        <p className="subtitle">Tap a Friday to book. More than one family can bring Thal on the same Friday. An admin will confirm your request.</p>
+        <ErrorBox message={error} />
+        {fridays === null ? (!error && <div className="spinner center-spinner" aria-label="Loading" />) : (
+          <>
+            <CalendarLegend />
+            <FridayCalendar fridays={fridays} selected={open}
+                            onSelect={(day) => { setFormError(""); setOpen(day); }} />
+          </>
         )}
-        {selected && selected.bookings.length > 0 && (
-          <div className="taken">
-            Already booked for {prettyDate(selected.date)} (you can still add yourself):
-            <div className="chips">
-              {selected.bookings.map((b, i) => (
-                <span key={i} className={`chip ${b.status}`}>{b.name} · {STATUS_LABEL[b.status]}</span>
-              ))}
+        <button className="link center" onClick={onLogin}>Already have an account? Log in</button>
+      </main>
+
+      {selected && (
+        <Modal title={prettyDate(selected.date)} subtitle="Book a Thal for this Friday" onClose={() => setOpen(null)}>
+          {selected.bookings.length === 0 ? (
+            <div className="taken">No one has booked yet, so you'd be the first.</div>
+          ) : (
+            <div className="taken">
+              Already booked (you can still add yourself):
+              <div className="chips">
+                {selected.bookings.map((b, i) => (
+                  <span key={i} className={`chip ${b.status}`}>{b.name} · {STATUS_LABEL[b.status]}</span>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
-        <label htmlFor="b-name">Full name</label>
-        <input id="b-name" {...field("name")} autoComplete="name" required />
-        <label htmlFor="b-phone">Phone number</label>
-        <input id="b-phone" type="tel" {...field("phone")} autoComplete="tel" placeholder="(732) 555-1234" required />
-        <label htmlFor="b-email">Email</label>
-        <input id="b-email" type="email" {...field("email")} autoComplete="email" required />
-        <button type="submit" className="block" disabled={submitting}>{submitting ? "Sending…" : "Request Thal"}</button>
-      </form>
-      <button className="link center" onClick={onLogin}>Already have an account? Log in</button>
-    </main>
+          )}
+          <ErrorBox message={formError} />
+          <form onSubmit={handleSubmit}>
+            <label htmlFor="b-name">Full name</label>
+            <input id="b-name" {...field("name")} autoComplete="name" required autoFocus />
+            <label htmlFor="b-phone">Phone number</label>
+            <input id="b-phone" type="tel" {...field("phone")} autoComplete="tel" placeholder="(732) 555-1234" required />
+            <label htmlFor="b-email">Email</label>
+            <input id="b-email" type="email" {...field("email")} autoComplete="email" required />
+            <button type="submit" className="block" disabled={submitting}>{submitting ? "Sending…" : "Request Thal"}</button>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }
