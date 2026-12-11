@@ -3,3 +3,4 @@ gunicorn==23.*
 pymongo==4.*
 google-auth==2.*
 requests==2.*
+openpyxl==3.*

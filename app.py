@@ -86,6 +86,11 @@ def now():
     return datetime.now(timezone.utc)
 
 
+def by_name(docs):
+    """Sort people A to Z by name, ignoring capital letters and extra spaces."""
+    return sorted(docs, key=lambda d: " ".join(d.get("name", "").split()).casefold())
+
+
 def to_oid(value):
     try:
         return ObjectId(value)
@@ -137,8 +142,10 @@ FOLLOWUP_FIELDS = ("followup1", "followup2")  # only admins fill these in
 MEMBER_FIELD_MAX = {"notes": 1000, "followup1": 500, "followup2": 500}
 
 
-def public_member(m, mine=False):
-    return {"id": str(m["_id"]), **{f: m.get(f, "") for f in MEMBER_FIELDS}, "mine": mine}
+def public_member(m, mine=False, admin=False):
+    """A member's details; the follow-ups are only included for admins."""
+    fields = MEMBER_FIELDS if admin else [f for f in MEMBER_FIELDS if f not in FOLLOWUP_FIELDS]
+    return {"id": str(m["_id"]), **{f: m.get(f, "") for f in fields}, "mine": mine}
 
 
 def current_user():
@@ -234,39 +241,42 @@ def api_login():
     return start_session(user)
 
 
-def verified_google_email(credential):
-    """Check a Google ID token from the sign-in button and return its verified email."""
+def verified_google_account(credential):
+    """Check a Google ID token from the sign-in button; return its verified email and the account's name."""
     try:
         info = google_id_token.verify_oauth2_token(credential, google_requests.Request(), GOOGLE_CLIENT_ID)
     except ValueError:
         abort(401, "Google sign-in failed. Please try again.")
     if not info.get("email") or not info.get("email_verified"):
         abort(401, "Your Google account email is not verified.")
-    return info["email"].strip().lower()
+    email = info["email"].strip().lower()
+    name = str(info.get("name") or "").strip()[:200] or email.split("@")[0]
+    return email, name
 
 
 @app.post("/api/login/google")
 def api_login_google():
-    """Members sign in with the Google account that matches the email on their member record."""
+    """Members sign in with Google. Someone whose email isn't in the members list yet is added to it."""
     if not GOOGLE_CLIENT_ID:
         abort(404, "Google sign-in is not set up.")
     credential = str(body().get("credential", ""))
     if not credential:
         abort(400, "Missing Google sign-in details.")
-    email = verified_google_email(credential)
+    email, google_name = verified_google_account(credential)
+    users = get_users()
+    existing = users.find_one({"username": email})
+    if existing and existing.get("role", MEMBER) != MEMBER:
+        abort(403, "This is a staff account. Please log in with your username and password.")
     # If a family shares one email, the earliest member record is used.
     member = get_db().members.find_one({"email": email}, sort=[("_id", ASCENDING)])
-    if not member:
-        abort(403, f"{email} is not registered. Sign in with the Google account for the email you gave "
-                   "when booking a Thal, or ask an admin to add it.")
+    if not member:  # new person: add them to the members list with their Google name
+        member = {"name": google_name, "email": email, "phone": "", "location": "", "notes": "",
+                  "followup1": "", "followup2": "", "joined_with": "google", "created_at": now()}
+        member["_id"] = get_db().members.insert_one(member).inserted_id
     username = email  # same login as their email and password
-    users = get_users()
     users.update_one({"username": username},
                      {"$setOnInsert": {"username": username, "name": member["name"], "role": MEMBER}}, upsert=True)
-    user = users.find_one({"username": username})
-    if user.get("role", MEMBER) != MEMBER:
-        abort(403, "This is a staff account. Please log in with your username and password.")
-    return start_session(user)
+    return start_session(users.find_one({"username": username}))
 
 
 @app.post("/api/logout")
@@ -353,13 +363,11 @@ def create_event():
 def get_event(event_id):
     event = get_db().events.find_one({"_id": to_oid(event_id)}) or abort(404, "Event not found.")
     present = set(event.get("present", []))
-    if not has_role(request.user, ADMIN):
-        # Members see only the names of who attended, no contact details.
-        attended = get_db().members.find({"_id": {"$in": list(present)}}, {"name": 1}).sort("name", ASCENDING)
-        return jsonify(event=public_event(event),
-                       members=[{"id": str(m["_id"]), "name": m["name"], "present": True} for m in attended])
-    members = [{**public_member(m), "present": m["_id"] in present}
-               for m in get_db().members.find().sort("name", ASCENDING)]
+    # Attendance shows names only, no contact details. Admins get everyone (to take
+    # attendance); members only see who attended.
+    query = {} if has_role(request.user, ADMIN) else {"_id": {"$in": list(present)}}
+    members = [{"id": str(m["_id"]), "name": m["name"], "present": m["_id"] in present}
+               for m in by_name(get_db().members.find(query, {"name": 1}))]
     return jsonify(event=public_event(event), members=members)
 
 
@@ -400,7 +408,7 @@ def set_attendance(event_id, member_id):
     return jsonify(ok=True)
 
 
-# ---------- members (admins only) ----------
+# ---------- members ----------
 
 EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
@@ -497,15 +505,41 @@ def my_member_id(user):
     return member["_id"] if member else None
 
 
-# Everyone can see the members list and write notes on anyone.
-# Admins add, edit and delete anyone, and are the only ones who fill in the follow-ups.
+# Everyone sees the members list (name cards; tap for details) and can write notes on anyone.
+# Admins add, edit and delete anyone, and are the only ones who see and fill in the follow-ups.
 # Everyone else can add, edit and delete only their own record.
+
+def is_admin(user):
+    return has_role(user, ADMIN)
+
+
+def admin_names():
+    """Names of the admins, the choices for Follow-up 2."""
+    return [u["name"] for u in by_name(get_users().find({"role": ADMIN}, {"name": 1})) if u.get("name")]
+
+
+def check_followup2(changes):
+    """Follow-up 2 must be one of the admins (or empty)."""
+    value = changes.get("followup2")
+    if value:
+        match = next((n for n in admin_names() if n.lower() == value.lower()), None)
+        if not match:
+            abort(400, "Follow-up 2 must be one of the admins.")
+        changes["followup2"] = match
+    return changes
+
 
 @app.get("/api/members")
 @login_required()
 def list_members():
-    mine = my_member_id(request.user)
-    return jsonify([public_member(m, m["_id"] == mine) for m in get_db().members.find().sort("name", ASCENDING)])
+    mine, admin = my_member_id(request.user), is_admin(request.user)
+    return jsonify([public_member(m, m["_id"] == mine, admin) for m in by_name(get_db().members.find())])
+
+
+@app.get("/api/admins")
+@login_required(ADMIN)
+def list_admin_names():
+    return jsonify(admin_names())
 
 
 @app.get("/api/members/<member_id>")
@@ -515,7 +549,7 @@ def get_member(member_id):
     oid = to_oid(member_id)
     member = get_db().members.find_one({"_id": oid}) or abort(404, "Member not found.")
     events = get_db().events.find({"present": oid}, {"name": 1, "date": 1}).sort("date", DESCENDING)
-    return jsonify(member=public_member(member, my_member_id(request.user) == oid),
+    return jsonify(member=public_member(member, my_member_id(request.user) == oid, is_admin(request.user)),
                    events=[{"id": str(e["_id"]), "name": e["name"], "date": e.get("date", "")} for e in events])
 
 
@@ -523,18 +557,19 @@ def get_member(member_id):
 @login_required()
 def create_member():
     user = request.user
-    if has_role(user, ADMIN):
-        member = member_from(body())
+    admin = is_admin(user)
+    if admin:
+        member = check_followup2(member_from(body()))
     else:
         if my_member_record(user):
             abort(409, "You are already in the members list. Edit your own details instead.")
         member = {**member_from(body()), **{f: "" for f in FOLLOWUP_FIELDS}}
     member["_id"] = save_member(lambda: get_db().members.insert_one(member)).inserted_id
-    if has_role(user, ADMIN):
+    if admin:
         ensure_member_login(member)
     else:
         link_member(user, member["_id"])
-    return jsonify(public_member(member, not has_role(user, ADMIN))), 201
+    return jsonify(public_member(member, not admin, admin)), 201
 
 
 @app.patch("/api/members/<member_id>")
@@ -542,8 +577,8 @@ def create_member():
 def update_member(member_id):
     user = request.user
     oid = to_oid(member_id)
-    mine = my_member_id(user) == oid
-    if has_role(user, ADMIN):
+    mine, admin = my_member_id(user) == oid, is_admin(user)
+    if admin:
         allowed = MEMBER_FIELDS
     elif mine:
         allowed = tuple(f for f in MEMBER_FIELDS if f not in FOLLOWUP_FIELDS)
@@ -553,7 +588,7 @@ def update_member(member_id):
     if any(k in data for k in MEMBER_FIELDS if k not in allowed):
         abort(403, "Only admins can fill in follow-ups." if mine else
                    "You can only add notes to other members. Ask an admin to change their details.")
-    changes = member_fields(data, allowed, partial=True)
+    changes = check_followup2(member_fields(data, allowed, partial=True))
     if not changes:
         abort(400, "Nothing to update.")
     result = save_member(lambda: get_db().members.find_one_and_update(
@@ -562,22 +597,205 @@ def update_member(member_id):
         abort(404, "Member not found.")
     if mine:
         link_member(user, oid)
-    elif has_role(user, ADMIN):
+    elif admin:
         ensure_member_login(result)
-    return jsonify(public_member(result, mine))
+    return jsonify(public_member(result, mine, admin))
+
+
+def remove_members(oids):
+    """Delete members and take them out of attendance lists and login links."""
+    deleted = get_db().members.delete_many({"_id": {"$in": oids}}).deleted_count
+    get_db().events.update_many({}, {"$pull": {"present": {"$in": oids}}})
+    get_users().update_many({"member_id": {"$in": oids}}, {"$unset": {"member_id": ""}})
+    return deleted
 
 
 @app.delete("/api/members/<member_id>")
 @login_required()
 def delete_member(member_id):
     oid = to_oid(member_id)
-    if not has_role(request.user, ADMIN) and my_member_id(request.user) != oid:
+    if not is_admin(request.user) and my_member_id(request.user) != oid:
         abort(403, "You can only remove yourself from the members list.")
-    if not get_db().members.delete_one({"_id": oid}).deleted_count:
+    if not remove_members([oid]):
         abort(404, "Member not found.")
-    get_db().events.update_many({}, {"$pull": {"present": oid}})
-    get_users().update_many({"member_id": oid}, {"$unset": {"member_id": ""}})
     return jsonify(ok=True)
+
+
+# ---------- members: select several (admins) ----------
+
+BULK_EDIT_FIELDS = ("location", "followup1", "followup2")
+
+
+def selected_ids(data):
+    ids = data.get("ids")
+    if not isinstance(ids, list) or not ids:
+        abort(400, "Select at least one member.")
+    return [to_oid(i) for i in ids[:2000]]
+
+
+@app.post("/api/members/bulk-update")
+@login_required(ADMIN)
+def bulk_update_members():
+    """Set the same location / follow-ups on every selected member. Fields not sent are left alone."""
+    data = body()
+    oids = selected_ids(data)
+    changes = check_followup2(member_fields(data.get("changes") or {}, BULK_EDIT_FIELDS, partial=True))
+    if not changes:
+        abort(400, "Nothing to update.")
+    result = get_db().members.update_many({"_id": {"$in": oids}}, {"$set": changes})
+    return jsonify(updated=result.matched_count)
+
+
+@app.post("/api/members/bulk-delete")
+@login_required(ADMIN)
+def bulk_delete_members():
+    return jsonify(deleted=remove_members(selected_ids(body())))
+
+
+# ---------- members: bulk add from a CSV or Excel file (admins) ----------
+
+MAX_IMPORT_BYTES = 2 * 1024 * 1024
+MAX_IMPORT_ROWS = 2000
+# Column headings we recognise (compared lowercase with spaces, dashes and dots removed).
+IMPORT_HEADINGS = {
+    "name": ("name", "fullname", "membername"),
+    "first": ("firstname", "first"),
+    "last": ("lastname", "last", "surname"),
+    "phone": ("phone", "number", "phonenumber", "phoneno", "mobile", "mobilenumber", "mobileno", "cell",
+              "cellnumber", "contact", "contactnumber", "whatsapp", "whatsappnumber"),
+    "email": ("email", "emailid", "emailaddress", "mail", "gmail"),
+    "location": ("location", "city", "address", "area", "town", "place"),
+    "notes": ("notes", "note", "comments", "comment", "remarks"),
+    "followup1": ("followup1", "followup"),
+    "followup2": ("followup2",),
+}
+
+
+def excel_text(value):
+    """An Excel cell as text; whole numbers (like phone numbers) without a trailing ".0"."""
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return str(value).strip()
+
+
+def read_table(filename, raw):
+    """Return the rows of a .csv or .xlsx file as lists of strings."""
+    import csv
+    import io
+    if filename.lower().endswith((".xlsx", ".xlsm")):
+        try:
+            from openpyxl import load_workbook
+            sheet = load_workbook(io.BytesIO(raw), read_only=True, data_only=True).worksheets[0]
+            return [[excel_text(v) for v in row] for row in sheet.iter_rows(values_only=True)]
+        except Exception:
+            abort(400, "Couldn't read that Excel file. Try saving it as .csv and uploading that.")
+    if filename.lower().endswith(".xls"):
+        abort(400, "Old .xls files aren't supported. Save it as .xlsx or .csv and upload that.")
+    for encoding in ("utf-8-sig", "cp1252"):
+        try:
+            text_data = raw.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        abort(400, "Couldn't read that file. Please save it as .csv (UTF-8).")
+    try:
+        dialect = csv.Sniffer().sniff(text_data[:4096], delimiters=",;\t")
+    except csv.Error:
+        dialect = csv.excel
+    return [[c.strip() for c in row] for row in csv.reader(io.StringIO(text_data), dialect)]
+
+
+def column_map(header):
+    """Which column holds which field, from the heading row."""
+    keys = [re.sub(r"[\s._\-]", "", h.lower()) for h in header]
+    found = {}
+    for field, names in IMPORT_HEADINGS.items():
+        for i, key in enumerate(keys):
+            if key in names and field not in found:
+                found[field] = i
+    if "name" not in found and "first" not in found:
+        abort(400, "The file needs a heading row with at least a Name column "
+                   "(and any of: Number, Email, Location, Notes, Follow-up 1, Follow-up 2).")
+    return found
+
+
+def parse_import(filename, raw):
+    """Turn the file into members to add, plus the rows that were skipped and why."""
+    rows = [r for r in read_table(filename, raw) if any(c for c in r)]
+    if len(rows) < 2:
+        abort(400, "The file has no members in it. The first row should be headings, then one member per row.")
+    if len(rows) - 1 > MAX_IMPORT_ROWS:
+        abort(400, f"Please upload at most {MAX_IMPORT_ROWS} members at a time.")
+    cols = column_map(rows[0])
+    admins = {n.lower(): n for n in admin_names()}
+    existing = get_db().members.find({}, {"name": 1, "phone": 1, "email": 1})
+    seen_phones, seen_people = set(), set()
+    for m in existing:
+        if m.get("phone"):
+            seen_phones.add(m["phone"])
+        seen_people.add((m.get("name", "").lower(), m.get("email", "")))
+
+    ready, skipped = [], []
+    for number, row in enumerate(rows[1:], start=2):
+        cell = lambda f: row[cols[f]].strip() if f in cols and cols[f] < len(row) else ""
+        name = cell("name") or " ".join(p for p in (cell("first"), cell("last")) if p)
+        name = " ".join(name.split())[:200]
+        if not name:
+            skipped.append({"row": number, "name": "", "reason": "No name"})
+            continue
+        try:
+            phone = clean_phone(cell("phone"))
+            email = clean_email(cell("email"))
+        except HTTPException as exc:
+            skipped.append({"row": number, "name": name, "reason": exc.description})
+            continue
+        if (phone and phone in seen_phones) or (name.lower(), email) in seen_people:
+            skipped.append({"row": number, "name": name, "reason": "Already in the members list"})
+            continue
+        followup2 = cell("followup2")
+        member = {"name": name, "phone": phone, "email": email, "location": cell("location")[:200],
+                  "notes": cell("notes")[:1000], "followup1": cell("followup1")[:500],
+                  "followup2": admins.get(followup2.lower(), "")}
+        if phone:
+            seen_phones.add(phone)
+        seen_people.add((name.lower(), email))
+        ready.append(member)
+    return ready, skipped
+
+
+@app.post("/api/members/import")
+@login_required(ADMIN)
+def import_members():
+    """Bulk add from a file (sent as base64). With "save": false it only checks the file
+    and returns what would be added; with "save": true it adds them."""
+    import base64
+    import binascii
+    data = body()
+    filename = str(data.get("filename") or "members.csv")
+    try:
+        raw = base64.b64decode(str(data.get("content") or ""), validate=True)
+    except (binascii.Error, ValueError):
+        abort(400, "Couldn't read that file.")
+    if not raw:
+        abort(400, "The file is empty.")
+    if len(raw) > MAX_IMPORT_BYTES:
+        abort(400, "That file is too big (2 MB at most).")
+    ready, skipped = parse_import(filename, raw)
+    if not data.get("save"):
+        return jsonify(ready=ready, skipped=skipped)
+    added = 0
+    for member in ready:
+        try:
+            get_db().members.insert_one(member)
+        except DuplicateKeyError:  # same phone added meanwhile
+            skipped.append({"row": None, "name": member["name"], "reason": "Already in the members list"})
+            continue
+        ensure_member_login(member)
+        added += 1
+    return jsonify(added=added, skipped=skipped)
 
 
 # ---------- Fridays: Sabha topic or event, Thal bookings, menu and notes ----------

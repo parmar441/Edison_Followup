@@ -45,6 +45,11 @@ export const getMember = (id) => request(`/api/members/${id}`);
 export const createMember = (member) => post("/api/members", member);
 export const updateMember = (id, member) => patch(`/api/members/${id}`, member);
 export const deleteMember = (id) => del(`/api/members/${id}`);
+export const bulkUpdateMembers = (ids, changes) => post("/api/members/bulk-update", { ids, changes });
+export const bulkDeleteMembers = (ids) => post("/api/members/bulk-delete", { ids });
+// file: { filename, content (base64) }; save=false only checks the file and shows what would be added
+export const importMembers = (file, save) => post("/api/members/import", { ...file, save });
+export const listAdminNames = () => request("/api/admins");
 
 // Users (admins)
 export const listUsers = () => request("/api/users");

@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { useDialog } from "../components/Dialog.jsx";
 import ErrorBox from "../components/ErrorBox.jsx";
 import { deleteEvent, getEvent, setAttendance, updateEvent } from "../lib/api.js";
-import { formatPhone } from "../lib/format.js";
 
 export default function EventDetail({ id, isAdmin, startTaking = false, onBack }) {
   const [data, setData] = useState(null);
@@ -60,7 +59,7 @@ export default function EventDetail({ id, isAdmin, startTaking = false, onBack }
   const presentCount = members.filter((m) => m.present).length;
   const q = search.trim().toLowerCase();
   const shown = q
-    ? members.filter((m) => [m.name, m.email, m.phone].some((v) => v.toLowerCase().includes(q)))
+    ? members.filter((m) => m.name.toLowerCase().includes(q))
     : members;
   const field = (key) => ({ value: editing[key], onChange: (e) => setEditing({ ...editing, [key]: e.target.value }) });
 
@@ -127,14 +126,11 @@ export default function EventDetail({ id, isAdmin, startTaking = false, onBack }
       ) : taking ? (
         <>
           <p className="muted">Tap each person who is here. Changes save right away.</p>
-          <input placeholder="Search by name, email or phone" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input placeholder="Search by name" value={search} onChange={(e) => setSearch(e.target.value)} />
           <ul className="list">
             {shown.map((m) => (
               <li key={m.id} className={`list-item clickable ${m.present ? "present" : ""}`} onClick={() => toggle(m)}>
-                <div>
-                  <strong>{m.name}</strong>
-                  <div className="muted">{[formatPhone(m.phone), m.email, m.location].filter(Boolean).join(" · ")}</div>
-                </div>
+                <strong>{m.name}</strong>
                 <input type="checkbox" checked={m.present} readOnly aria-label={`${m.name} present`} />
               </li>
             ))}
