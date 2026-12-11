@@ -66,7 +66,7 @@ export default function Users({ me }) {
           <h2>Add user</h2>
           <div className="grid2">
             <div><label>Full name</label><input {...field("name")} required autoFocus /></div>
-            <div><label>Username</label><input {...field("username")} required /></div>
+            <div><label>Username</label><input {...field("username")} placeholder="Email (admins: first name)" autoCapitalize="none" required /></div>
             <div><label>Password</label><input {...field("password")} required minLength={8} /></div>
             <div>
               <label>Role</label>
@@ -103,9 +103,7 @@ export default function Users({ me }) {
                   <option value="kitchen_sevak">Kitchen Sevak</option>
                   <option value="admin">Admin</option>
                 </select>
-                {u.google ? <span className="badge">Signs in with Google</span> : (
-                  <button className="small secondary" onClick={() => handleResetPassword(u)}>Reset password</button>
-                )}
+                <button className="small secondary" onClick={() => handleResetPassword(u)}>Reset password</button>
                 {u.username !== me.username && (
                   <button className="small danger" onClick={() => handleDelete(u)}>Delete</button>
                 )}

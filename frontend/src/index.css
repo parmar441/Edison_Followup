@@ -467,3 +467,37 @@ button.chip-name:hover:not(:disabled) { background: none; text-decoration-style:
   .cell-text { padding: .25rem 0; }
   .names-cell { padding: 0; }
 }
+
+/* ============ Members sheet ============ */
+.members-sheet { min-width: 960px; }
+.members-sheet th { position: static; }
+.members-sheet thead tr:last-child th { padding-top: .3rem; font-size: .68rem; background: var(--navy-dark); }
+.members-sheet th.col-group { text-align: center; border-bottom: 1px solid rgba(255, 255, 255, .25); }
+.members-sheet td { padding: .45rem .6rem; }
+.members-sheet td a { color: var(--navy); text-decoration: none; }
+.members-sheet td a:hover { text-decoration: underline; }
+.members-sheet .col-name { width: 11rem; }
+.members-sheet .col-fu { width: 13%; }
+.members-sheet .col-notes { width: 18%; }
+.members-sheet tr.mine td { background: #fffaf0; }
+.members-sheet .badge { margin-left: .35rem; }
+button.name-link { padding: 0; color: var(--navy-dark); background: none; font-weight: 700; text-align: left;
+                   text-decoration: underline dotted; text-underline-offset: 3px; }
+button.name-link:hover:not(:disabled) { background: none; text-decoration-style: solid; }
+.details { margin: 0 0 .5rem; }
+.detail-row { display: grid; grid-template-columns: 7.5rem 1fr; gap: .75rem; padding: .5rem 0; border-bottom: 1px solid #f3ece2; }
+.detail-row dt { font-size: .78rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.detail-row dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.detail-row a { color: var(--navy); }
+.plain-list { list-style: none; margin: 0 0 1rem; padding: 0; }
+.plain-list li { padding: .3rem 0; }
+.small-print { font-size: .82rem; }
+.attendance-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin: 1.25rem 0 .75rem; }
+.attendance-bar h2 { margin: 0; }
+@media (max-width: 640px) {
+  .members-sheet { min-width: 0; }
+  .members-sheet td.col-name { display: flex; align-items: center; font-size: 1.05rem; }
+  .members-sheet td[data-label] { display: grid; grid-template-columns: 6.5rem 1fr; align-items: center; gap: .5rem; }
+  .members-sheet td[data-label]::before { margin: 0; }
+}
+.members-sheet td.col-phone, .members-sheet th.col-phone { white-space: nowrap; }

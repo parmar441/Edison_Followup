@@ -22,7 +22,7 @@ export default function Events({ isAdmin, onOpen }) {
     try {
       const created = await createEvent(form);
       setForm(null);
-      onOpen(created.id);
+      onOpen(created.id, true);
     } catch (err) {
       setError(err.message);
     }
@@ -71,7 +71,14 @@ export default function Events({ isAdmin, onOpen }) {
                 <h3 className="card-title">{ev.name}</h3>
                 {ev.location && <p className="card-desc"><PinIcon size={14} /> {ev.location}</p>}
               </div>
-              <div className="friday-side"><span className="count-pill">{ev.present_count} attended</span></div>
+              <div className="friday-side">
+                <span className="count-pill">{ev.present_count} attended</span>
+                {isAdmin && (
+                  <button type="button" className="small ghost" onClick={(e) => { e.stopPropagation(); onOpen(ev.id, true); }}>
+                    Take attendance
+                  </button>
+                )}
+              </div>
             </article>
           ))}
         </div>

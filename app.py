@@ -25,8 +25,9 @@ ROLES = (MEMBER, KITCHEN, ADMIN)  # lowest to highest
 ROLE_LEVEL = {MEMBER: 0, KITCHEN: 1, ADMIN: 2}
 MIN_PASSWORD_LENGTH = 8
 
-# Members sign in with Google once this is set (OAuth client ID from Google Cloud Console).
-# Admins and Kitchen Sevaks always use their username and password.
+# Everyone logs in with a username and password: members use their email, admins and
+# Kitchen Sevaks their first name. If this is set (OAuth client ID from Google Cloud Console),
+# members can also use "Sign in with Google" with the same email.
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 
 # Initial accounts created by `flask --app app seed-users`.
@@ -110,11 +111,8 @@ def check_new_password(password):
 
 
 def normalize_username(value):
-    """Lowercase usernames; phone numbers become bare digits (US +1 dropped).
-
-    Members log in with their phone number, so "(732) 555-1234", "732-555-1234"
-    and "+1 732 555 1234" all map to "7325551234".
-    """
+    """Lowercase usernames (members use their email, staff their first name).
+    Phone numbers, used by older member logins, become bare digits (US +1 dropped)."""
     value = str(value or "").strip().lower()
     if re.fullmatch(r"[\d\s().+-]+", value) and any(c.isdigit() for c in value):
         digits = re.sub(r"\D", "", value)
@@ -124,14 +122,8 @@ def normalize_username(value):
     return value
 
 
-def uses_google(user):
-    """Members sign in with Google when it is set up; staff always use a password."""
-    return bool(GOOGLE_CLIENT_ID) and user.get("role", MEMBER) == MEMBER
-
-
 def public_user(u):
-    return {"username": u["username"], "name": u.get("name", u["username"]),
-            "role": u.get("role", MEMBER), "google": uses_google(u)}
+    return {"username": u["username"], "name": u.get("name", u["username"]), "role": u.get("role", MEMBER)}
 
 
 def public_event(e):
@@ -140,11 +132,13 @@ def public_event(e):
             "created_by": e.get("created_by", ""), "present_count": len(e.get("present", []))}
 
 
-MEMBER_FIELDS = ("name", "email", "phone", "notes")
+MEMBER_FIELDS = ("name", "phone", "email", "location", "followup1", "followup2", "notes")
+FOLLOWUP_FIELDS = ("followup1", "followup2")  # only admins fill these in
+MEMBER_FIELD_MAX = {"notes": 1000, "followup1": 500, "followup2": 500}
 
 
-def public_member(m):
-    return {"id": str(m["_id"]), **{f: m.get(f, "") for f in MEMBER_FIELDS}}
+def public_member(m, mine=False):
+    return {"id": str(m["_id"]), **{f: m.get(f, "") for f in MEMBER_FIELDS}, "mine": mine}
 
 
 def current_user():
@@ -228,7 +222,7 @@ def api_config():
 
 @app.post("/api/login")
 def api_login():
-    """Username and password: admins and Kitchen Sevaks (and members until Google sign-in is set up)."""
+    """Username and password: members use their email, admins and Kitchen Sevaks their first name."""
     data = body()
     username = normalize_username(data.get("username"))
     password = str(data.get("password", ""))
@@ -237,8 +231,6 @@ def api_login():
     user = get_users().find_one({"username": username})
     if not user or not check_password_hash(user.get("password_hash", ""), password):
         return jsonify(error="Invalid username or password."), 401
-    if uses_google(user):
-        return jsonify(error="Members sign in with Google. Use the \"Sign in with Google\" button."), 403
     return start_session(user)
 
 
@@ -267,7 +259,7 @@ def api_login_google():
     if not member:
         abort(403, f"{email} is not registered. Sign in with the Google account for the email you gave "
                    "when booking a Thal, or ask an admin to add it.")
-    username = member.get("phone") or email
+    username = email  # same login as their email and password
     users = get_users()
     users.update_one({"username": username},
                      {"$setOnInsert": {"username": username, "name": member["name"], "role": MEMBER}}, upsert=True)
@@ -293,6 +285,14 @@ def my_member_record(user):
     """Find the logged-in user's own member record: by their phone (members log in with it,
     staff have it saved after their first booking), else by an exact, unique name match."""
     members = get_db().members
+    if user.get("member_id"):  # set when the user adds or edits their own record
+        member = members.find_one({"_id": user["member_id"]})
+        if member:
+            return member
+    if "@" in user["username"]:  # members log in with their email
+        member = members.find_one({"email": user["username"]}, sort=[("_id", ASCENDING)])
+        if member:
+            return member
     phone = user["username"] if user["username"].isdigit() else user.get("phone", "")
     if phone:
         member = members.find_one({"phone": phone})
@@ -313,14 +313,13 @@ def api_my_profile():
     user = request.user
     member = my_member_record(user) or {}
     phone = member.get("phone") or (user["username"] if user["username"].isdigit() else user.get("phone", ""))
-    return jsonify(name=member.get("name") or user.get("name", ""), phone=phone, email=member.get("email", ""))
+    email = member.get("email") or (user["username"] if "@" in user["username"] else "")
+    return jsonify(name=member.get("name") or user.get("name", ""), phone=phone, email=email)
 
 
 @app.post("/api/me/password")
 @login_required()
 def api_change_password():
-    if uses_google(request.user):
-        abort(400, "You sign in with Google, so there is no password to change.")
     data = body()
     if not check_password_hash(request.user.get("password_hash", ""), str(data.get("current_password", ""))):
         return jsonify(error="Current password is incorrect."), 400
@@ -427,13 +426,25 @@ def clean_email(value, required=False):
     return email
 
 
-def member_from(data):
-    member = {f: text(data, f, max_len=1000 if f == "notes" else 200) for f in MEMBER_FIELDS}
-    if not member["name"]:
+def member_fields(data, allowed, partial=False):
+    """Clean the allowed member fields from a request. With partial=True only the
+    fields that were sent are returned (for edits); otherwise all of them are."""
+    member = {}
+    for f in allowed:
+        if partial and f not in data:
+            continue
+        member[f] = text(data, f, max_len=MEMBER_FIELD_MAX.get(f, 200))
+    if "name" in member and not member["name"]:
         abort(400, "Name is required.")
-    member["phone"] = clean_phone(member["phone"])
-    member["email"] = clean_email(member["email"])
+    if "phone" in member:
+        member["phone"] = clean_phone(member["phone"])
+    if "email" in member:
+        member["email"] = clean_email(member["email"])
     return member
+
+
+def member_from(data):
+    return member_fields(data, MEMBER_FIELDS)
 
 
 def starting_password(name):
@@ -449,21 +460,21 @@ def starting_password(name):
 
 
 def ensure_member_login(member):
-    """Give a member a login (username = phone) if they don't have one yet.
+    """Give a member a login (username = their email) if they don't have one yet.
 
     Returns the starting password when a login was just created, otherwise None.
     Existing logins (and their passwords and roles) are never changed.
     """
-    phone = member.get("phone")
-    if not phone:
+    email = member.get("email")
+    if not email:
         return None
     password = starting_password(member.get("name", ""))
     if not password:
         app.logger.warning("MEMBER_PASSWORD_TEMPLATE is not set; no login created for a member")
         return None
     result = get_users().update_one(
-        {"username": phone},
-        {"$setOnInsert": {"username": phone, "name": member["name"], "role": MEMBER,
+        {"username": email},
+        {"$setOnInsert": {"username": email, "name": member["name"], "role": MEMBER,
                           "password_hash": generate_password_hash(password)}},
         upsert=True)
     return password if result.upserted_id else None
@@ -476,40 +487,96 @@ def save_member(write):
         abort(409, "A member with that phone number already exists.")
 
 
+def link_member(user, member_id):
+    """Remember which member record is the user's own, so it is still found if they change their phone."""
+    get_users().update_one({"_id": user["_id"]}, {"$set": {"member_id": member_id}})
+
+
+def my_member_id(user):
+    member = my_member_record(user)
+    return member["_id"] if member else None
+
+
+# Everyone can see the members list and write notes on anyone.
+# Admins add, edit and delete anyone, and are the only ones who fill in the follow-ups.
+# Everyone else can add, edit and delete only their own record.
+
 @app.get("/api/members")
-@login_required(ADMIN)
+@login_required()
 def list_members():
-    return jsonify([public_member(m) for m in get_db().members.find().sort("name", ASCENDING)])
+    mine = my_member_id(request.user)
+    return jsonify([public_member(m, m["_id"] == mine) for m in get_db().members.find().sort("name", ASCENDING)])
+
+
+@app.get("/api/members/<member_id>")
+@login_required()
+def get_member(member_id):
+    """One member's details plus the events they attended."""
+    oid = to_oid(member_id)
+    member = get_db().members.find_one({"_id": oid}) or abort(404, "Member not found.")
+    events = get_db().events.find({"present": oid}, {"name": 1, "date": 1}).sort("date", DESCENDING)
+    return jsonify(member=public_member(member, my_member_id(request.user) == oid),
+                   events=[{"id": str(e["_id"]), "name": e["name"], "date": e.get("date", "")} for e in events])
 
 
 @app.post("/api/members")
-@login_required(ADMIN)
+@login_required()
 def create_member():
-    member = member_from(body())
+    user = request.user
+    if has_role(user, ADMIN):
+        member = member_from(body())
+    else:
+        if my_member_record(user):
+            abort(409, "You are already in the members list. Edit your own details instead.")
+        member = {**member_from(body()), **{f: "" for f in FOLLOWUP_FIELDS}}
     member["_id"] = save_member(lambda: get_db().members.insert_one(member)).inserted_id
-    ensure_member_login(member)
-    return jsonify(public_member(member)), 201
+    if has_role(user, ADMIN):
+        ensure_member_login(member)
+    else:
+        link_member(user, member["_id"])
+    return jsonify(public_member(member, not has_role(user, ADMIN))), 201
 
 
 @app.patch("/api/members/<member_id>")
-@login_required(ADMIN)
+@login_required()
 def update_member(member_id):
-    changes = member_from(body())
+    user = request.user
+    oid = to_oid(member_id)
+    mine = my_member_id(user) == oid
+    if has_role(user, ADMIN):
+        allowed = MEMBER_FIELDS
+    elif mine:
+        allowed = tuple(f for f in MEMBER_FIELDS if f not in FOLLOWUP_FIELDS)
+    else:
+        allowed = ("notes",)
+    data = body()
+    if any(k in data for k in MEMBER_FIELDS if k not in allowed):
+        abort(403, "Only admins can fill in follow-ups." if mine else
+                   "You can only add notes to other members. Ask an admin to change their details.")
+    changes = member_fields(data, allowed, partial=True)
+    if not changes:
+        abort(400, "Nothing to update.")
     result = save_member(lambda: get_db().members.find_one_and_update(
-        {"_id": to_oid(member_id)}, {"$set": changes}, return_document=True))
+        {"_id": oid}, {"$set": changes}, return_document=True))
     if not result:
         abort(404, "Member not found.")
-    ensure_member_login(result)
-    return jsonify(public_member(result))
+    if mine:
+        link_member(user, oid)
+    elif has_role(user, ADMIN):
+        ensure_member_login(result)
+    return jsonify(public_member(result, mine))
 
 
 @app.delete("/api/members/<member_id>")
-@login_required(ADMIN)
+@login_required()
 def delete_member(member_id):
     oid = to_oid(member_id)
+    if not has_role(request.user, ADMIN) and my_member_id(request.user) != oid:
+        abort(403, "You can only remove yourself from the members list.")
     if not get_db().members.delete_one({"_id": oid}).deleted_count:
         abort(404, "Member not found.")
     get_db().events.update_many({}, {"$pull": {"present": oid}})
+    get_users().update_many({"member_id": oid}, {"$unset": {"member_id": ""}})
     return jsonify(ok=True)
 
 
@@ -557,15 +624,26 @@ def booker_emails(docs):
     return {m["phone"]: m.get("email", "") for m in found}
 
 
-def public_friday(day, doc, user, emails=None):
+def my_booking_keys(user):
+    """Bookings are stored under the booker's phone number; a user's own bookings are those
+    under their username, their member record's phone, or that they requested."""
+    keys = {user["username"]}
+    member = my_member_record(user)
+    if member and member.get("phone"):
+        keys.add(member["phone"])
+    return keys
+
+
+def public_friday(day, doc, user, emails=None, keys=None):
     """Admins and Kitchen Sevaks see every booking (with the booker's email) and the notes.
     Members only see the status color, plus the bookings they made themselves."""
     is_approver = has_role(user, KITCHEN)
+    keys = keys or my_booking_keys(user)
     doc = doc or {}
     raw = doc.get("bookings", [])
     bookings = []
     for b in raw:
-        mine = user["username"] in (b["username"], b.get("requested_by"))
+        mine = b["username"] in keys or b.get("requested_by") in keys
         if not (is_approver or mine):
             continue
         bookings.append({"id": b["id"], "name": display_name(b, raw), "status": b["status"], "mine": mine,
@@ -626,7 +704,8 @@ def add_thal_booking(day, data, booked_by, requested_by=None):
 def list_fridays():
     docs = {d["date"]: d for d in get_db().fridays.find()}
     emails = booker_emails(docs.values()) if has_role(request.user, KITCHEN) else {}
-    return jsonify([public_friday(day, docs.get(day), request.user, emails) for day in schedule_dates()])
+    keys = my_booking_keys(request.user)
+    return jsonify([public_friday(day, docs.get(day), request.user, emails, keys) for day in schedule_dates()])
 
 
 @app.patch("/api/fridays/<day>")
@@ -695,7 +774,8 @@ def cancel_thal(day, booking_id):
     match = {"id": booking_id}
     if not has_role(request.user, KITCHEN):
         # Members can only cancel requests that are theirs or that they made.
-        match["$or"] = [{"username": request.user["username"]}, {"requested_by": request.user["username"]}]
+        keys = list(my_booking_keys(request.user))
+        match["$or"] = [{"username": {"$in": keys}}, {"requested_by": {"$in": keys}}]
     result = get_db().fridays.update_one({"date": day}, {"$pull": {"bookings": match}})
     if not result.modified_count:
         abort(404, "Booking not found.")
@@ -740,10 +820,8 @@ def public_book_thal():
         abort(429, "Too many requests. Please try again later.")
     member, new_password = add_thal_booking(day, data, booked_by="Online form")
     result = {"ok": True, "date": day, "name": member["name"]}
-    if GOOGLE_CLIENT_ID:
-        result["login"] = {"google": True, "email": member.get("email", "")}
-    elif new_password:  # only shown once, to the person who just signed up
-        result["login"] = {"username": member["phone"], "password": new_password}
+    if new_password:  # only shown once, to the person who just signed up
+        result["login"] = {"username": member["email"], "password": new_password}
     return jsonify(result), 201
 
 
@@ -767,8 +845,8 @@ def list_users():
 def create_user_api():
     data = body()
     username = normalize_username(text(data, "username", required=True, max_len=50))
-    if not re.fullmatch(r"[a-z0-9._-]+", username):
-        abort(400, "Username may only use letters, numbers, dots, dashes and underscores.")
+    if not (re.fullmatch(r"[a-z0-9._-]+", username) or EMAIL_RE.fullmatch(username)):
+        abort(400, "Username must be an email address or a name made of letters, numbers, dots, dashes and underscores.")
     user = {"username": username, "name": text(data, "name", required=True), "role": role_from(data),
             "password_hash": check_new_password(str(data.get("password", "")))}
     try:
@@ -851,15 +929,20 @@ def seed_users(password_template, reset_passwords):
 
 
 @app.cli.command("create-member-logins")
-def create_member_logins():
-    """Give every member with a phone number a login, if they don't have one yet."""
+@click.option("--remove-phone-logins", is_flag=True,
+              help="Also delete the old member logins whose username is a phone number.")
+def create_member_logins(remove_phone_logins):
+    """Give every member with an email a login (username = email), if they don't have one yet."""
     ensure_indexes()
     created = 0
-    for member in get_db().members.find({"phone": {"$gt": ""}}):
+    for member in get_db().members.find({"email": {"$gt": ""}}, sort=[("_id", ASCENDING)]):
         if ensure_member_login(member):
             created += 1
             click.echo(f"created login for {member['name']}")
     click.echo(f"{created} login(s) created.")
+    if remove_phone_logins:
+        removed = get_users().delete_many({"role": MEMBER, "username": {"$regex": r"^\d+$"}}).deleted_count
+        click.echo(f"{removed} old phone-number login(s) removed.")
 
 
 # ---------- frontend ----------

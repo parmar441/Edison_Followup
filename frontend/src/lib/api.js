@@ -41,6 +41,7 @@ export const setAttendance = (eventId, memberId, present) =>
 
 // Members
 export const listMembers = () => request("/api/members");
+export const getMember = (id) => request(`/api/members/${id}`);
 export const createMember = (member) => post("/api/members", member);
 export const updateMember = (id, member) => patch(`/api/members/${id}`, member);
 export const deleteMember = (id) => del(`/api/members/${id}`);

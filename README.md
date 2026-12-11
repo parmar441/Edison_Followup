@@ -43,29 +43,29 @@ Private settings (database, accounts) are kept outside git. Ask a project mainta
 
 | Role | Can do |
 |---|---|
-| **Member** | Sign in with Google. See Sabha topics, events (attendee names only) and the Thal calendar (status colors only); book Thal; see and cancel their own requests |
-| **Kitchen Sevak** | Username and password. Thal tab only: see who booked (tap a name for their email), approve requests, write notes, and add the menu once a Thal is approved |
-| **Admin** | Username and password. Everything except the menu: Sabha topics and events, Thal approvals and notes, events and attendance, members, users |
+| **Member** | Log in with their email. See Sabha topics, events (attendee names only) and the Thal calendar (status colors only); book Thal; see and cancel their own requests. See the members sheet, write notes on anyone, and add, edit or remove their own record |
+| **Kitchen Sevak** | Logs in with their first name. Thal tab only: see who booked (tap a name for their email), approve requests, write notes, and add the menu once a Thal is approved |
+| **Admin** | Logs in with their first name. Everything except the menu: Sabha topics and events, Thal approvals and notes, events and attendance, members (including Follow-up 1 and 2), users |
 
 ## How Thal booking works
 
 - Every Friday from Dec 11, 2026 to Dec 31, 2027 can be booked, by logged-in users or by anyone at `/book`.
-- People who book are added to the members list and can then sign in with the Google account for the email they gave.
+- People who book are added to the members list and get a login: their email as username and the starting password.
 - Several people can request the same Friday. Once one request is approved, the Friday turns red ("Not available") and no more requests can be added.
 - Admins can mark a week as having an event (no Sabha that Friday). Events without a Thal are highlighted so someone can book one.
 - Admins and Kitchen Sevaks see a sheet with columns for date, names, menu and notes, edited in place.
 
-## Google sign-in for members
+## Logging in
 
-Members sign in with Google; their Google email must match the email on their member record.
-To turn it on, create an OAuth client ID in Google Cloud Console (type *Web application*, with the site's address,
-e.g. `https://edison-followup.onrender.com`, and `http://localhost:5000` under *Authorized JavaScript origins*)
-and set it as `GOOGLE_CLIENT_ID` on the server. Until then, members log in with their phone number and password.
+Everyone logs in with a username and password. Members use their email; admins and Kitchen Sevaks use their first name.
+New logins start with the password set by `MEMBER_PASSWORD_TEMPLATE` (`{first}` becomes the first name), and anyone
+can change it from the menu under their name. If `GOOGLE_CLIENT_ID` is set, members can also use "Sign in with Google"
+with the same email.
 
 ## Admin commands
 
 ```
 flask --app app create-user USERNAME --name "Full Name" --role admin
 flask --app app seed-users            # creates the initial admin and Kitchen Sevak accounts
-flask --app app create-member-logins  # gives every member with a phone number a login
+flask --app app create-member-logins  # gives every member with an email a login (add --remove-phone-logins to drop old phone-number logins)
 ```

@@ -54,7 +54,8 @@ export default function App() {
     ["sabha", "Sabha", BookIcon],
     ["thal", "Thal", ThalIcon],
     ["events", "Events", CalendarIcon],
-    ...(isAdmin ? [["members", "Members", PeopleIcon], ["users", "Users", ShieldIcon]] : []),
+    ["members", "Members", PeopleIcon],
+    ...(isAdmin ? [["users", "Users", ShieldIcon]] : []),
   ];
   const allowed = tabs.map(([page]) => page).concat(isKitchen(user) ? [] : ["event"]);
   const page = allowed.includes(view.page) ? view.page : tabs[0][0];
@@ -63,13 +64,13 @@ export default function App() {
 
   let content;
   if (page === "event") {
-    content = <EventDetail id={view.id} isAdmin={isAdmin} onBack={() => go("events")} />;
+    content = <EventDetail key={view.id} id={view.id} isAdmin={isAdmin} startTaking={view.attendance} onBack={() => go("events")} />;
   } else if (page === "members") {
     content = <Members isAdmin={isAdmin} />;
   } else if (page === "users") {
     content = <Users me={user} />;
   } else if (page === "events") {
-    content = <Events isAdmin={isAdmin} onOpen={(id) => setView({ page: "event", id })} />;
+    content = <Events isAdmin={isAdmin} onOpen={(id, attendance = false) => { setView({ page: "event", id, attendance }); window.scrollTo(0, 0); }} />;
   } else if (page === "thal") {
     content = <Thal key={view.n} user={user} openDate={view.open} />;
   } else {

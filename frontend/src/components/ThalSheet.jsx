@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import CellInput from "./CellInput.jsx";
 import { STATUS_TEXT, thalStatus } from "./FridayCalendar.jsx";
 import NameChip from "./NameChip.jsx";
 
@@ -75,32 +75,5 @@ export default function ThalSheet({ fridays, today, canEditMenu, onOpen, onSave 
         </tbody>
       </table>
     </div>
-  );
-}
-
-function CellInput({ value = "", label, placeholder, onSave }) {
-  const [text, setText] = useState(value);
-  const [state, setState] = useState(""); // "", "saving", "saved"
-  useEffect(() => setText(value), [value]);
-
-  async function save() {
-    if (text.trim() === (value || "").trim()) return;
-    setState("saving");
-    const ok = await onSave(text.trim());
-    if (!ok) setText(value);
-    setState(ok ? "saved" : "");
-    if (ok) setTimeout(() => setState(""), 1500);
-  }
-
-  return (
-    <span className={`cell-input ${state}`}>
-      <input value={text} aria-label={label} placeholder={placeholder} maxLength={500}
-             onChange={(e) => setText(e.target.value)} onBlur={save}
-             onKeyDown={(e) => {
-               if (e.key === "Enter") e.currentTarget.blur();
-               if (e.key === "Escape") { setText(value); setTimeout(() => e.target.blur()); }
-             }} />
-      {state === "saved" && <span className="saved-tick" aria-label="Saved">✓</span>}
-    </span>
   );
 }

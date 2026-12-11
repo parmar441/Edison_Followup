@@ -4,8 +4,9 @@ import ErrorBox from "../components/ErrorBox.jsx";
 import { deleteEvent, getEvent, setAttendance, updateEvent } from "../lib/api.js";
 import { formatPhone } from "../lib/format.js";
 
-export default function EventDetail({ id, isAdmin, onBack }) {
+export default function EventDetail({ id, isAdmin, startTaking = false, onBack }) {
   const [data, setData] = useState(null);
+  const [taking, setTaking] = useState(startTaking); // attendance checklist open
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState(null);
   const [error, setError] = useState("");
@@ -113,27 +114,38 @@ export default function EventDetail({ id, isAdmin, onBack }) {
         </>
       ) : (
       <>
-      <div className="row">
-        <h2>Attendance</h2>
-        <span className="count">{presentCount} / {members.length} present</span>
+      <div className="attendance-bar">
+        <h2>Attendance <span className="count">{presentCount} / {members.length} present</span></h2>
+        {members.length > 0 && (
+          <button className={`small ${taking ? "" : "secondary"}`} onClick={() => { setTaking(!taking); setSearch(""); }}>
+            {taking ? "Done" : "Take attendance"}
+          </button>
+        )}
       </div>
       {members.length === 0 ? (
-        <p className="muted">No members yet. Members will appear here once they are added or imported.</p>
-      ) : (
+        <p className="muted">No members yet. Add them in the Members tab, then take attendance here.</p>
+      ) : taking ? (
         <>
+          <p className="muted">Tap each person who is here. Changes save right away.</p>
           <input placeholder="Search by name, email or phone" value={search} onChange={(e) => setSearch(e.target.value)} />
           <ul className="list">
             {shown.map((m) => (
               <li key={m.id} className={`list-item clickable ${m.present ? "present" : ""}`} onClick={() => toggle(m)}>
                 <div>
                   <strong>{m.name}</strong>
-                  <div className="muted">{[m.email, formatPhone(m.phone)].filter(Boolean).join(" · ")}</div>
+                  <div className="muted">{[formatPhone(m.phone), m.email, m.location].filter(Boolean).join(" · ")}</div>
                 </div>
                 <input type="checkbox" checked={m.present} readOnly aria-label={`${m.name} present`} />
               </li>
             ))}
           </ul>
         </>
+      ) : presentCount === 0 ? (
+        <p className="muted">No attendance taken yet. Tap “Take attendance” to mark who came.</p>
+      ) : (
+        <ul className="list">
+          {members.filter((m) => m.present).map((m) => <li key={m.id} className="list-item">{m.name}</li>)}
+        </ul>
       )}
       </>
       )}

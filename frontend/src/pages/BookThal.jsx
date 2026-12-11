@@ -4,7 +4,7 @@ import ErrorBox from "../components/ErrorBox.jsx";
 import FridayCalendar, { CalendarLegend, EventsNeedingThal, thalStatus } from "../components/FridayCalendar.jsx";
 import Modal from "../components/Modal.jsx";
 import { bookThalPublic, listPublicFridays } from "../lib/api.js";
-import { formatPhone, prettyDate } from "../lib/format.js";
+import { prettyDate } from "../lib/format.js";
 
 export default function BookThal({ onLogin }) {
   const [fridays, setFridays] = useState(null);
@@ -51,16 +51,11 @@ export default function BookThal({ onLogin }) {
           <h1>Thank you, {done.name}!</h1>
           <p>Your Thal request for <strong>{prettyDate(done.date)}</strong> has been received.</p>
           <p className="muted">An admin will review and confirm it.</p>
-          {done.login?.google ? (
-            <div className="login-box">
-              <strong>You can now log in</strong> to see Sabha topics and Thal. Use <em>Sign in with Google</em>
-              {done.login.email ? <> with <strong>{done.login.email}</strong></> : null}.
-            </div>
-          ) : done.login && (
+          {done.login && (
             <div className="login-box">
               <strong>You can now log in</strong> to see Sabha topics and Thal:
               <dl>
-                <dt>Username</dt><dd>{formatPhone(done.login.username)}</dd>
+                <dt>Username</dt><dd>{done.login.username}</dd>
                 <dt>Password</dt><dd>{done.login.password}</dd>
               </dl>
               <span className="muted">You can change your password from the menu under your name after logging in.</span>
