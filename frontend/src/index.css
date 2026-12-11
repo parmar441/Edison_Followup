@@ -536,3 +536,23 @@ label.sheet-label { display: block; }
   .followups-sheet td.col-check { display: none; }
   .cell-select { padding: .55rem .6rem; font-size: 16px; border-color: var(--border); background: #fffdf9; }
 }
+
+/* ============ Sabha: big card + calendar ============ */
+.hero { scroll-margin-top: 80px; }
+.hero-actions { position: relative; display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .9rem; }
+.sabha-cal-head { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; margin-top: 1.5rem; }
+.sabha-cal-head .section-label { margin: 0; }
+.sabha-cal .year-cal { margin-bottom: .5rem; }
+button.day-btn.topic { color: #fff; background: var(--navy); }
+button.day-btn.topic:hover:not(:disabled) { background: var(--navy-dark); }
+button.day-btn.topic .day-dot { background: #fff; }
+button.day-btn.event { color: var(--amber); background: var(--amber-soft); }
+button.day-btn.event:hover:not(:disabled) { background: #ffe8b3; }
+button.day-btn.event .day-dot { background: var(--saffron); }
+button.day-btn.empty { color: var(--muted); background: #f6f1ea; }
+button.day-btn.empty .day-dot { background: transparent; }
+.sabha-cal button.day-btn.selected, .sabha-cal button.day-btn.selected:hover:not(:disabled) {
+  color: #fff; background: var(--red); border-color: var(--red-dark); box-shadow: 0 3px 10px rgba(217, 67, 43, .35); }
+.dot.topic { background: var(--navy); }
+.dot.empty { background: #e2d8ca; }
+.cal-more { display: flex; flex-wrap: wrap; gap: .5rem; }

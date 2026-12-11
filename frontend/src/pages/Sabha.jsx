@@ -1,19 +1,30 @@
-import { useState } from "react";
-import DateBlock from "../components/DateBlock.jsx";
+import { useRef, useState } from "react";
 import ErrorBox from "../components/ErrorBox.jsx";
-import { thalStatus } from "../components/FridayCalendar.jsx";
+import FridayCalendar, { thalStatus } from "../components/FridayCalendar.jsx";
 import PageLoading from "../components/PageLoading.jsx";
-import PastToggle from "../components/PastToggle.jsx";
 import { EditIcon } from "../components/icons.jsx";
 import { updateFriday } from "../lib/api.js";
 import { prettyDate } from "../lib/format.js";
 import { atLeast } from "../lib/roles.js";
 import { today, useFridays } from "../lib/useFridays.js";
 
+// The big card on top shows one Friday (this Friday to start with); the calendar below picks which.
+// Dates are marked by whether a topic or an event has been added, so there's no long list to scroll.
+const MONTHS_SHOWN = 3; // months of calendar shown before "Show more months"
+
+const sabhaDayInfo = (f) => {
+  if (f.event) return { status: "event", label: `Event: ${f.event}` };
+  if (f.topic) return { status: "topic", label: `Topic: ${f.topic}` };
+  return { status: "empty", label: "Topic not announced yet" };
+};
+
 export default function Sabha({ user, onBookThal }) {
   const { fridays, error, run } = useFridays();
+  const [picked, setPicked] = useState(null); // date shown in the big card; null = this Friday
   const [showPast, setShowPast] = useState(false);
+  const [allMonths, setAllMonths] = useState(false);
   const [editing, setEditing] = useState(null);
+  const heroRef = useRef(null);
   const isAdmin = atLeast(user, "admin");
 
   async function handleSave(e) {
@@ -25,14 +36,28 @@ export default function Sabha({ user, onBookThal }) {
     if (await run(() => updateFriday(date, changes))) setEditing(null);
   }
 
-  if (!fridays) return <PageLoading title="Sabha topics" error={error} />;
+  if (!fridays) return <PageLoading title="Sabha" error={error} />;
 
   const t = today();
   const upcoming = fridays.filter((f) => f.date >= t);
-  const next = upcoming[0];
-  const rest = (showPast ? fridays : upcoming).filter((f) => f !== next);
-  const field = (key) => ({ value: editing[key], onChange: (e) => setEditing({ ...editing, [key]: e.target.value }) });
+  const next = upcoming[0] || fridays.at(-1);
+  const shownDate = picked || next?.date;
+  const f = fridays.find((x) => x.date === shownDate) || next;
 
+  function pick(day) {
+    setEditing(null);
+    setPicked(day === next?.date ? null : day);
+    heroRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // Calendar: upcoming Fridays (or all, with past), a few months at a time.
+  const calendarDays = showPast ? fridays : upcoming;
+  const months = [...new Set(calendarDays.map((x) => x.date.slice(0, 7)))];
+  const visibleMonths = new Set(allMonths || showPast ? months : months.slice(0, MONTHS_SHOWN));
+  const shownDays = calendarDays.filter((x) => visibleMonths.has(x.date.slice(0, 7)));
+  const announced = upcoming.filter((x) => x.topic || x.event).length;
+
+  const field = (key) => ({ value: editing[key], onChange: (e) => setEditing({ ...editing, [key]: e.target.value }) });
   const editForm = () => (
     <form className="edit-form" onSubmit={handleSave}>
       <label className="check-row">
@@ -62,79 +87,82 @@ export default function Sabha({ user, onBookThal }) {
     </form>
   );
 
-  const editButton = (f) => isAdmin && editing?.date !== f.date && (
-    <button className="ghost small" onClick={() => setEditing({ ...f, isEvent: !!f.event })}>
-      <EditIcon size={16} /> {f.topic || f.event ? "Edit" : "Add topic"}
-    </button>
-  );
-
+  const isNext = f?.date === next?.date && f.date >= t;
+  const label = isNext ? "This Friday" : f && f.date < t ? "Past Friday" : "Coming up";
   // Events replace Sabha; if nobody has taken Thal yet, invite someone to.
-  const needsThal = (f) => f.event && f.date >= t && thalStatus(f) === "open";
-  const thalPrompt = (f) => needsThal(f) && (
-    <div className="thal-prompt">
-      <span>No one has booked a Thal for this event yet.</span>
-      {onBookThal && <button className="small" onClick={() => onBookThal(f.date)}>Book Thal</button>}
-    </div>
-  );
+  const needsThal = f && f.event && f.date >= t && thalStatus(f) === "open";
 
   return (
     <section>
       <div className="page-head">
         <div>
-          <h1>Sabha topics</h1>
-          <p className="subtitle">Every Friday's topic and a short summary</p>
+          <h1>Sabha</h1>
+          <p className="subtitle">Tap a Friday in the calendar to see its topic</p>
         </div>
-        <PastToggle hasPast={fridays.length !== upcoming.length} showPast={showPast} setShowPast={setShowPast} />
       </div>
       <ErrorBox message={error} />
 
-      {next && (
-        <article className={`hero ${next.event ? "is-event" : ""}`}>
-          <div className="hero-label">This Friday · {prettyDate(next.date)}</div>
-          {editing?.date === next.date ? editForm() : (
+      {f && (
+        <article ref={heroRef} className={`hero ${f.event ? "is-event" : ""}`}>
+          <div className="hero-label">{label} · {prettyDate(f.date)}</div>
+          {editing?.date === f.date ? editForm() : (
             <>
-              {next.event ? (
+              {f.event ? (
                 <>
                   <span className="event-pill">★ Event · No Sabha</span>
-                  <h2 className="hero-title">{next.event}</h2>
-                  {next.event_description && <p className="hero-desc">{next.event_description}</p>}
+                  <h2 className="hero-title">{f.event}</h2>
+                  {f.event_description && <p className="hero-desc">{f.event_description}</p>}
                 </>
               ) : (
                 <>
-                  <h2 className="hero-title">{next.topic || "Topic to be announced"}</h2>
-                  {next.topic_description && <p className="hero-desc">{next.topic_description}</p>}
+                  <h2 className="hero-title">{f.topic || "Topic to be announced"}</h2>
+                  {f.topic_description && <p className="hero-desc">{f.topic_description}</p>}
                 </>
               )}
-              {thalPrompt(next)}
-              {editButton(next)}
+              {needsThal && (
+                <div className="thal-prompt">
+                  <span>No one has booked a Thal for this event yet.</span>
+                  {onBookThal && <button className="small" onClick={() => onBookThal(f.date)}>Book Thal</button>}
+                </div>
+              )}
+              <div className="hero-actions">
+                {isAdmin && (
+                  <button className="ghost small" onClick={() => setEditing({ ...f, isEvent: !!f.event })}>
+                    <EditIcon size={16} /> {f.topic || f.event ? "Edit" : "Add topic or event"}
+                  </button>
+                )}
+                {!isNext && next && next.date >= t && (
+                  <button className="ghost small" onClick={() => pick(next.date)}>Back to this Friday</button>
+                )}
+              </div>
             </>
           )}
         </article>
       )}
 
-      <h3 className="section-label">{showPast ? "All Fridays" : "Coming up"}</h3>
-      <div className="cards">
-        {rest.map((f) => (
-          <article key={f.date} className={`friday-card ${f.date < t ? "past" : ""} ${f.event ? "is-event" : ""}`}>
-            <DateBlock day={f.date} />
-            <div className="friday-body">
-              {editing?.date === f.date ? editForm() : f.event ? (
-                <>
-                  <span className="event-pill">★ Event · No Sabha</span>
-                  <h3 className="card-title">{f.event}</h3>
-                  {f.event_description && <p className="card-desc">{f.event_description}</p>}
-                  {thalPrompt(f)}
-                </>
-              ) : (
-                <>
-                  {f.topic ? <h3 className="card-title">{f.topic}</h3> : <p className="muted">Topic to be announced</p>}
-                  {f.topic_description && <p className="card-desc">{f.topic_description}</p>}
-                </>
-              )}
-            </div>
-            <div className="friday-side">{editButton(f)}</div>
-          </article>
-        ))}
+      <div className="row sabha-cal-head">
+        <h3 className="section-label">Fridays</h3>
+        <span className="muted small-print">{announced} of {upcoming.length} upcoming announced</span>
+      </div>
+      <div className="cal-legend">
+        <span><i className="dot topic" /> Topic added</span>
+        <span><i className="star">★</i> Event (no Sabha)</span>
+        <span><i className="dot empty" /> Not announced</span>
+      </div>
+      <div className="sabha-cal">
+        <FridayCalendar fridays={shownDays} selected={f?.date} onSelect={pick} today={t} dayInfo={sabhaDayInfo} />
+      </div>
+      <div className="cal-more">
+        {months.length > MONTHS_SHOWN && !showPast && (
+          <button className="ghost small" onClick={() => setAllMonths(!allMonths)}>
+            {allMonths ? "Show fewer months" : `Show all ${months.length} months`}
+          </button>
+        )}
+        {fridays.length !== upcoming.length && (
+          <button className="ghost small" onClick={() => setShowPast(!showPast)}>
+            {showPast ? "Hide past Fridays" : "Show past Fridays"}
+          </button>
+        )}
       </div>
     </section>
   );

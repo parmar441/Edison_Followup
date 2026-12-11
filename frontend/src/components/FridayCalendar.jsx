@@ -1,12 +1,17 @@
 // Compact year view: one row per month ("Dec 2026  11 18 25"), Fridays as tappable dates
-// colored by Thal status. Two columns of months on wide screens, one on phones.
+// colored by Thal status (or by whatever `dayInfo` returns). Two columns of months on wide screens, one on phones.
 
 // The server works out the status, so members never need to see who booked.
 export const thalStatus = (friday) => friday.thal_status || "open";
 
 export const STATUS_TEXT = { open: "Open", requested: "Requested", approved: "Not available" };
 
-export default function FridayCalendar({ fridays, selected, onSelect, today }) {
+const thalDayInfo = (f) => {
+  const status = thalStatus(f);
+  return { status, label: `${STATUS_TEXT[status]}${f.event ? ` · Event: ${f.event}` : ""}` };
+};
+
+export default function FridayCalendar({ fridays, selected, onSelect, today, dayInfo = thalDayInfo }) {
   // Group Fridays by month, keeping schedule order.
   const months = [];
   for (const f of fridays) {
@@ -30,10 +35,9 @@ export default function FridayCalendar({ fridays, selected, onSelect, today }) {
             </div>
             <div className="month-days">
               {list.map((f) => {
-                const status = thalStatus(f);
+                const { status, label } = dayInfo(f);
                 const past = today && f.date < today;
                 const day = Number(f.date.slice(8));
-                const label = `${STATUS_TEXT[status]}${f.event ? ` · Event: ${f.event}` : ""}`;
                 return (
                   <button key={f.date} type="button"
                           className={`day-btn ${status} ${f.event ? "event" : ""} ${selected === f.date ? "selected" : ""} ${past ? "past" : ""}`}
