@@ -274,6 +274,9 @@ def api_login_google():
                   "followup1": "", "followup2": "", "joined_with": "google", "created_at": now()}
         member["_id"] = get_db().members.insert_one(member).inserted_id
     username = email  # same login as their email and password
+    # A new login gets the starting password (Firstname123), so they can also log in with email + password.
+    ensure_member_login(member)
+    # Without a starting password set on the server, still create the login (Google-only).
     users.update_one({"username": username},
                      {"$setOnInsert": {"username": username, "name": member["name"], "role": MEMBER}}, upsert=True)
     return start_session(users.find_one({"username": username}))
